@@ -8,7 +8,7 @@ Ba tệp trong `tabno/app/src/main/assets/`: **G** = `yt_car_gestures.js` (1715 
 
 1. **Android giả làm iPad** (W:376, W:440) nên nhận bố cục máy tính bảng. iPhone nhận bố cục điện thoại. Tên lớp CSS và nút trong trình phát có thể khác, phải dò lại từng selector.
 2. **iPhone chạy iOS 15 không có MediaSource** (đoán; MSE lúc đó chỉ có trên iPad). Video do trình phát của hệ thống tải, nên mọi mẹo can thiệp vào luồng video của Android gần như mất tác dụng.
-3. **Cửa sổ EK95 chỉ 380x344 điểm**, Android chỉnh cho 881 px và không cho hẹp hơn 740 (W:61). Video 16:9 ở trình phát nhỏ đã rộng hết màn (380x214), nên toàn màn hình không làm hình to hơn, chỉ bỏ phần thừa xung quanh. Xe có cửa sổ rộng thì lợi hơn nhiều.
+3. **Cửa sổ EK95 chỉ 380x344 điểm**, Android chỉnh cho 881 px và không cho hẹp hơn 740 (W:61). Đo trên EK95: trình phát của YouTube ở đây chỉ cao khoảng 118 điểm, nên hình 16:9 chỉ rộng khoảng 210 điểm, hai bên đen. Cho hình rộng hết màn (380x214) là tăng hơn ba lần diện tích.
 
 ## Bảng đánh giá
 
@@ -20,7 +20,7 @@ Ba tệp trong `tabno/app/src/main/assets/`: **G** = `yt_car_gestures.js` (1715 
 | Giữ trang luôn "đang hiện" | G:6–15 | Nguyên | Chỉ ngăn YouTube tự dừng; không ngăn được WebKit dừng. v1 khoá máy vẫn phát, cần thử lúc mở app bản đồ | Cao |
 | Tắt ambient mode, cookie PREF | G:17–36 | Nguyên | WebKit rút hạn cookie do JS ghi còn 7 ngày (đoán), nhưng mã ghi lại mỗi lần tải. Chưa biết bố cục điện thoại có ambient không | Thấp, đo trước |
 | Theo ngày/đêm của xe | I: `followDayNight` 424, `topbarColor` 440; W:715 `rememberNight` | Sửa nhẹ | Dựa vào `prefers-color-scheme`; cần xem WKWebView có theo giao diện CarPlay không | Vừa |
-| Fullscreen API giả lập | G:216–263, `fsChanged` | Phải sửa, rủi ro nhất | iPhone không có fullscreen cho phần tử; YouTube gọi `video.webkitEnterFullscreen`, có thể mở trình phát hệ thống, chưa rõ hiện ở màn nào. Phải chặn hàm đó và xem YouTube có chịu đi đường `requestFullscreen` không; nếu không thì thử UA iPad | Vừa ở EK95, cao ở màn rộng |
+| Fullscreen API giả lập | G:216–263, `fsChanged` | Phải sửa, rủi ro nhất | iPhone không có fullscreen cho phần tử; YouTube gọi `video.webkitEnterFullscreen`, có thể mở trình phát hệ thống, chưa rõ hiện ở màn nào. Phải chặn hàm đó và xem YouTube có chịu đi đường `requestFullscreen` không; nếu không thì thử UA iPad | Cao |
 | Tự vào toàn màn hình khi phát | G: `enterFs` 505, `checkFs` 528, `fsPending` 1044, 1106–1134 | Phải sửa | Phụ thuộc dòng trên, phím tắt "f" và nút `.fullscreen-icon` | Như trên |
 | Tự bật tiếng khi video bị phát câm | G:1114–1120 | Nguyên | v1 đã cho phát không cần chạm | Vừa |
 | Kiểu lấp đầy màn (cover, stretch) | G: `applyFit` 817, `mountFit` 844 | Để sau | Cửa sổ gần vuông: cắt cho đầy mất khoảng 30–40% hình 16:9; ở đủ 380x344 mã còn tự từ chối (`FIT_MIN` 0.65) | Thấp |
@@ -33,7 +33,7 @@ Ba tệp trong `tabno/app/src/main/assets/`: **G** = `yt_car_gestures.js` (1715 
 | Thử lại khi lỗi hoặc đứng hình | G: `retry` 326, `reloadPage` 360, watchdog 412–450, `onNetUp` 600 | Phần lớn nguyên | Chỉ gọi hàm của trình phát YouTube và `sessionStorage`; cần kiểm iPhone có các hàm đó | Cao |
 | Phát hiện YouTube ngừng gửi video | G:281–317 (`empties`, `refused`) | Không dùng | Cần `responseStatus` và lượt tải `/videoplayback` nhìn thấy từ trang; trình phát hệ thống không để lộ (đoán) | Không |
 | Lọc codec, giới hạn 30 fps | C cả tệp | Không dùng | Chủ yếu chặn qua MediaSource. iPhone 7 không giải mã cứng VP9/AV1, nhưng trình phát hệ thống vốn không nhận chúng | Không |
-| Cầu điều khiển media | G: `reportMedia` 656, `mediaSeek` 711, `mediaCmd` 725 | JS giữ, phần Android viết lại | Nối `MPRemoteCommandCenter` và `MPNowPlayingInfoCenter`. WebKit tự báo Now Playing: xem nút vô lăng và màn Đang phát đã chạy chưa rồi mới viết, tránh hai bên giành nhau | Cao |
+| Cầu điều khiển media | G: `reportMedia` 656, `mediaSeek` 711, `mediaCmd` 725 | JS giữ, phần Android viết lại | Nối `MPRemoteCommandCenter` và `MPNowPlayingInfoCenter`. Đo trên EK95: WebKit đã tự báo tên bài, kênh, và nhận dừng/phát từ xe; chỉ bài kế/bài trước chưa có tác dụng. Không cần viết lại cả cầu | Cao |
 | Tìm bằng giọng nói | I: `onVoiceTap` 86, `voice` 132; W:180–300 | Bong bóng JS giữ, nhận giọng viết lại | `SFSpeechRecognizer`, thêm hai khoá quyền (micro, nhận giọng) vào Info.plist. Phải tạm đổi audio session sang thu âm rồi trả lại, có thể đụng việc giữ phát khi khoá máy | Cao |
 | Nút thoát ở trang đăng nhập Google | I: `addExit` 650 | Không cần | Thanh nút Swift luôn hiện | Không |
 
@@ -50,7 +50,7 @@ Ba tệp trong `tabno/app/src/main/assets/`: **G** = `yt_car_gestures.js` (1715 
 
 1. Nhập liệu và ẩn thanh tab dưới (đợt đang làm).
 2. Giữ trang "đang hiện", ẩn trình phát thu nhỏ, thử lại khi lỗi: ít sửa, giảm hỏng vặt.
-3. Kiểm màn Đang phát và nút vô lăng; thiếu gì mới nối `mediaCmd`.
+3. Nối bài kế/bài trước (dừng/phát và tên bài đã chạy sẵn).
 4. Kéo ngang để tua, bản không dùng chạm giả.
 5. Giọng nói.
 6. Dò fullscreen: bấm nút phóng to của YouTube xem hình hiện ở đâu, rồi mới quyết định có giả lập không. Chế độ nghe và lưới gợi ý đi sau bước này.

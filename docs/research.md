@@ -1,6 +1,6 @@
 # Đưa YouTube lên CarPlay: nghiên cứu và kế hoạch
 
-Cập nhật 2026-12-23. Đã cài TrollStore + hai app thử lên iPhone 7 và thử trên đầu xe EK95: cách "cửa sổ" hiện hình, nhận chạm, YouTube phát được. Đã có bản thật v1 (nhánh `app`) chạy được, giữ phát cả khi khoá máy; còn vài điểm cần hoàn thiện (xem dưới).
+Cập nhật 2026-12-23. Đã cài TrollStore + hai app thử lên iPhone 7 và thử trên đầu xe EK95: cách "cửa sổ" hiện hình, nhận chạm, YouTube phát được. Bản thật ở nhánh `app`, giữ phát cả khi khoá máy (thử ở v1), có bàn phím trên màn xe từ bản 0.2.
 
 ## Kết luận
 
@@ -8,8 +8,12 @@ Cập nhật 2026-12-23. Đã cài TrollStore + hai app thử lên iPhone 7 và 
 - **Chốt đi theo cách "cửa sổ"**: trên EK95 nó vừa hiện hình, vừa nhận chạm trực tiếp, vừa phát được video YouTube (câu 1, 2, 4). Cách "bản đồ" cũng hiện hình nhưng không nhận chạm trực tiếp, để dự phòng.
 - App **không bị hệ thống khóa khi xe đang chạy** (thử ở 36 km/h vẫn hiện và chạy) — tiện dùng, nhưng kỷ luật chỉ-xem-khi-đỗ là do người dùng tự giữ.
 - **Bản thật v1 (nhánh `app`) đã có và chạy trên EK95**: một app "Tabno" mở thẳng YouTube, có nút Back/Home/Tải lại trên màn xe, điều hướng + phát video OK, và **giữ phát khi khoá máy** (câu 5 — xong, nhờ bật audio session liên tục).
-- **Việc còn lại cho bản thật:** (1) nhập tìm kiếm ngay trên màn xe — hiện tạm nhập trên điện thoại vì CarPlay không hiện bàn phím cho cửa sổ kiểu này (hướng: tự dựng bàn phím bơm phím vào web bằng JS như CarTube); (2) kiểm âm thanh khi nối loa thật (câu 6); (3) dọn UI (thanh nút đè nhẹ lên tab dưới của YouTube); phần JS Tabno Android dùng lại được đã rà xong, xem [android-js-reuse.md](android-js-reuse.md).
-- iPhone SE 2 (iOS 18.3.2) làm sau, vì phải jailbreak bằng Dopamine.
+- **Bản 0.2 (nhánh `app`) đã thử trên EK95**: có bàn phím riêng ngay trên màn xe (gõ, xoá, chữ hoa, ký hiệu, gợi ý, Tìm đều chạy), một thanh nút thay cho tab dưới của YouTube. Chưa gõ được dấu tiếng Việt, nhưng gợi ý của YouTube bù được phần lớn.
+- **CarPlay đặt một dải cuộn lên mép phải mọi vùng cuộn** (hai mũi tên xanh, lớp `_UIStaticScrollBar`, rộng khoảng 65/380 điểm). Nó nuốt cú chạm nên mọi nút của trang nằm ở đó bị liệt. Bản 0.2.1 tắt dải này (`CarScrollStrip.swift`), **chưa thử trên xe**.
+- **Đầu xe nhận sẵn tên bài, kênh và điều khiển dừng/phát** mà không cần viết gì. Bài kế/bài trước chưa có tác dụng.
+- **Việc còn lại:** nghe thử khi nối loa (câu 6), cỡ video, hàng bộ lọc ở trang chủ, bài kế/bài trước. Phần JS Tabno Android dùng lại được: [android-js-reuse.md](android-js-reuse.md).
+- iPhone SE 2 (iOS 18.3.2) làm sau, vì phải jailbreak bằng Dopamine: xem [iphone-se.md](iphone-se.md).
+- Cỡ màn của các xe khác và cỡ nào làm vỡ bố cục: [carplay-sizes.md](carplay-sizes.md).
 - Không có cách nào dùng chung cho iPhone đời mới chạy iOS mới. Đây là giới hạn lớn nhất khi chia sẻ cho người thân.
 
 ## Thiết bị
@@ -57,7 +61,7 @@ Cả hai đều cần quyền (entitlement) mà Apple không cấp cho loại ap
 | 3 | Cách "bản đồ" có hiện hình không? | App thử, bản bản đồ | **CÓ**: cũng hiện thanh màu + đồng hồ, vùng vẽ 425×344 @2x |
 | 4 | m.youtube.com có phát được trên WebKit của iOS 15.8 không? | Mở web trong app thử | **CÓ**: m.youtube.com tải + hiển thị tốt; tab Shorts phát video thật, mượt; cuộn bằng chạm trực tiếp OK |
 | 5 | Khoá màn hình điện thoại thì hình trên xe còn chạy không? CarTube phải xử lý riêng việc này | Khoá máy khi đang phát | **Đã giải quyết**: bản thử bị dừng, nhưng bản thật v1 (nhánh `app`) giữ phát được khi khoá máy nhờ bật audio session liên tục |
-| 6 | Qua CarPlay không dây có mượt và đúng tiếng không? | Xem một video 10 phút | Hình **mượt**; âm thanh **chưa kiểm được** vì board chưa nối loa |
+| 6 | Qua CarPlay không dây có mượt và đúng tiếng không? | Xem một video 10 phút | Hình **mượt**; tiếng **tới được đầu xe**: phát liên tục hơn 12 phút, không underrun, đầu xe nhận 761 giây và bỏ 0. **Còn phải nghe khi nối loa**: đủ hai kênh, không rè, khớp môi, nút âm lượng. Độ lệch tiếng-hình chưa đo được |
 | 7 | Cách nào chạy trên iOS 18.3.2 với Dopamine? | Lặp lại 1–3 trên SE 2 | Chưa — SE 2 làm sau |
 
 ## Kế hoạch
