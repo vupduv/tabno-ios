@@ -14,6 +14,9 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     private var youKey: CarKey!
     private var loadedURL: URL?
 
+    /// For the preview's screenshots.
+    var opensKeyboardWhenLoaded = false
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
@@ -39,7 +42,8 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         let area = view.safeAreaLayoutGuide
         webAboveBar = webView.bottomAnchor.constraint(equalTo: bar.topAnchor)
         webAboveKeyboard = webView.bottomAnchor.constraint(equalTo: keyboard.topAnchor)
-        // About half of the usual 344 pt; no taller than a finger needs on a bigger screen.
+        // About half of the test car's 344 pt. Many cars have only 240: rows of 36 pt at least,
+        // and no taller than a finger needs on a bigger screen.
         let keyboardHeight = keyboard.heightAnchor.constraint(equalTo: area.heightAnchor, multiplier: 0.49)
         keyboardHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
@@ -54,6 +58,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
             keyboard.leadingAnchor.constraint(equalTo: area.leadingAnchor),
             keyboard.trailingAnchor.constraint(equalTo: area.trailingAnchor),
             keyboard.bottomAnchor.constraint(equalTo: area.bottomAnchor),
+            keyboard.heightAnchor.constraint(greaterThanOrEqualToConstant: 144),
             keyboard.heightAnchor.constraint(lessThanOrEqualToConstant: 240),
             keyboardHeight,
         ])
@@ -180,13 +185,16 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         if host == "youtube.com" || host.hasSuffix(".youtube.com") {
             run(call)
         } else {
-            CarHub.shared.goHome()
+            load(CarHub.home)
         }
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        CarLog.add("Màn xe đã hiện: \(Int(view.bounds.width))x\(Int(view.bounds.height))")
+        let size = view.bounds.size, safe = view.safeAreaInsets
+        CarLog.add(
+            "Màn xe đã hiện: \(Int(size.width))x\(Int(size.height)) @\(Int(view.traitCollection.displayScale))x, "
+                + "lề trên \(Int(safe.top)) trái \(Int(safe.left)) dưới \(Int(safe.bottom)) phải \(Int(safe.right))")
     }
 
     // MARK: Commands
@@ -206,7 +214,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     }
 
     func goBack() {
-        if webView.canGoBack { webView.goBack() } else { CarHub.shared.goHome() }
+        if webView.canGoBack { webView.goBack() } else { load(CarHub.home) }
     }
 
     func stop() {
@@ -222,6 +230,10 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         CarLog.add("Web tải xong: \(webView.url?.host ?? "?")")
+        if opensKeyboardWhenLoaded {
+            opensKeyboardWhenLoaded = false
+            run("search()")
+        }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

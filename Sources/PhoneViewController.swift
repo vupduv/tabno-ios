@@ -42,7 +42,9 @@ final class PhoneViewController: UIViewController, UITextFieldDelegate {
         logView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         logView.backgroundColor = .secondarySystemBackground
 
-        let stack = UIStackView(arrangedSubviews: [title, note, field, buttons, logView])
+        let preview = makeButton("Xem thử các cỡ màn xe", #selector(previewTapped))
+
+        let stack = UIStackView(arrangedSubviews: [title, note, field, buttons, preview, logView])
         stack.axis = .vertical
         stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -54,6 +56,7 @@ final class PhoneViewController: UIViewController, UITextFieldDelegate {
             stack.leadingAnchor.constraint(equalTo: area.leadingAnchor, constant: 16),
             stack.trailingAnchor.constraint(equalTo: area.trailingAnchor, constant: -16),
             buttons.heightAnchor.constraint(equalToConstant: 44),
+            preview.heightAnchor.constraint(equalToConstant: 44),
         ])
 
         NotificationCenter.default.addObserver(
@@ -91,6 +94,12 @@ final class PhoneViewController: UIViewController, UITextFieldDelegate {
     @objc private func homeTapped() {
         CarHub.shared.goHome()
         field.text = CarHub.shared.url.absoluteString
+    }
+
+    @objc private func previewTapped() {
+        let preview = CarPreviewViewController()
+        preview.modalPresentationStyle = .fullScreen
+        present(preview, animated: true)
     }
 
     @objc private func reloadTapped() { CarHub.shared.reload() }
