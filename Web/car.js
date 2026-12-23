@@ -174,6 +174,7 @@
 				clearInterval(searching);
 				mode(); // the search box is in the page the video covers
 				e.focus({ preventScroll: true });
+				if (e.value) e.select(); // the last search: typing starts a new one
 				open(e);
 				return;
 			}
@@ -298,7 +299,12 @@
 		var v = mainVideo();
 		if (!v || !v.videoWidth || !v.videoHeight || !innerHeight) return true;
 		var r = v.videoWidth / v.videoHeight / (innerWidth / innerHeight);
-		return Math.min(r, 1 / r) >= FIT_MIN;
+		return r >= FIT_MIN; // a film wider than the window is what filling is for
+	}
+	function isPlaying(p) {
+		var v = mainVideo(), state = call(p, 'getPlayerState');
+		// 3: loading, after a seek say. During an ad before the video the state is -1.
+		return !!v && !v.ended && (state === 1 || state === 3 || (p.classList.contains('ad-showing') && !v.paused));
 	}
 	function isListOpen() {
 		return !!listFor && listFor === videoId(); // another video was chosen: closed
@@ -365,7 +371,7 @@
 	}
 
 	// Up to 1080p: more is lost on a car's screen. An iPhone without MediaSource gets one quality from YouTube, 360p.
-	var QUALITIES = { auto: 'Tự động', hd1080: '1080p', hd720: '720p', large: '480p', medium: '360p' };
+	var QUALITIES = { auto: 'Tự động', large: '480p', hd720: '720p', hd1080: '1080p', medium: '360p' }; // in the order of the taps
 	var quality = 'auto';
 	function qualities() {
 		var p = player(), have = p && call(p, 'getAvailableQualityLevels') || [];
@@ -385,6 +391,12 @@
 		if (listFor !== id || tries > 12) return;
 		var rows = document.querySelector('.engagement-panel-playlist .engagement-panel-content-wrapper');
 		var entry = document.querySelector('ytm-playlist-panel-entry-point.entry-point-showing');
+		var now = document.querySelector('.engagement-panel-playlist ytm-playlist-panel-video-renderer[selected],' +
+			'.engagement-panel-playlist ytm-playlist-panel-video-renderer.selected');
+		if (now && now.getBoundingClientRect().height > 0) {
+			now.scrollIntoView({ block: 'start' });
+			return;
+		}
 		if (entry && tries % 4 === 0 && !(rows && rows.getBoundingClientRect().height > 0)) entry.click();
 		setTimeout(openPanel, 400, id, tries + 1);
 	}
@@ -548,6 +560,11 @@
 		'html.tabno-cover #movie_player video.html5-main-video{object-fit:cover !important}' +
 		// Not object-fit:fill: the iPhone's player leaves the picture as it was.
 		'html.tabno-stretch #movie_player video.html5-main-video{transform:var(--tabno-stretch) !important;transform-origin:50% 50% !important}' +
+		'html.tabno-video .ytBigboardStoryboardHost,html.tabno-video .ytp-unmute{display:none !important}' +
+		'html.tabno-video .player-controls-background-container,html.tabno-video .player-controls-background{height:100vh !important}' +
+		// An ad's skip button: above the bar, and high enough for a finger.
+		'html.tabno-video .ytp-ad-skip-button-container{bottom:' + (BAR + 8) + 'px !important}' +
+		'html.tabno-video .ytp-ad-skip-button-modern{height:48px !important;padding:0 20px !important}' +
 		// Captions make room while the app's bar is there.
 		'html.tabno-video.tabno-bar #ytp-caption-window-container{transform:translateY(-' + BAR + 'px)}' +
 		// YouTube's buttons over the picture end above the app's bar; those the bar has are not there twice.
@@ -564,6 +581,20 @@
 		'html.tabno-list ytm-app{padding-top:0 !important}' +
 		'html.tabno-list ytm-engagement-panel{position:fixed !important;top:0 !important;bottom:0 !important;left:0 !important;' +
 		'right:0 !important;height:auto !important;overflow-y:auto !important;transform:none !important}' +
+		// Rows, two across where there is room, whatever the window's shape: YouTube's own layout gives one video a screen
+		// in a square window, and a narrow column at the right of a wide one.
+		'html.tabno-list .related-items-container{width:auto !important;max-width:none !important;margin:0 !important;' +
+		'padding:0 !important;float:none !important;position:static !important}' +
+		'html.tabno-list ytm-single-column-watch-next-results-renderer,html.tabno-list ytm-watch,html.tabno-list #app,' +
+		'html.tabno-list .page-container{display:block !important;padding:0 !important;margin:0 !important;max-width:none !important}' +
+		'html.tabno-list .related-items-container ytm-media-item{display:flex !important;min-width:0 !important;margin-top:0 !important}' +
+		'html.tabno-list .related-items-container .media-item-thumbnail-container{flex:0 0 160px !important;width:160px !important}' +
+		'html.tabno-list .related-items-container .video-thumbnail-container-large{width:160px !important;height:90px !important;padding:0 !important}' +
+		'html.tabno-list .related-items-container .media-item-details{flex:1 1 auto !important;min-width:0 !important;margin:0 0 0 12px !important}' +
+		'html.tabno-list .related-items-container .media-channel,' +
+		'html.tabno-list .related-items-container ytm-bottom-sheet-renderer.media-item-menu{display:none !important}' +
+		'html.tabno-list .related-items-container ytm-video-with-context-renderer{margin:0 !important;padding:10px !important}' +
+		'@media (min-width:700px){html.tabno-list .related-items-container lazy-list{display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr)) !important}}' +
 		'#tabno-bubble{position:fixed;left:50%;top:16px;transform:translateX(-50%);max-width:90vw;padding:8px 16px;border-radius:20px;' +
 		'background:rgba(0,0,0,.8);color:#fff;font:600 18px -apple-system,sans-serif;white-space:nowrap;opacity:0;' +
 		'transition:opacity .2s;pointer-events:none;z-index:2147483647}' +
@@ -606,7 +637,7 @@
 		if (now && qualities().length) manyQualities = true;
 		var state = {
 			type: 'state', path: location.pathname, mode: now,
-			playing: !!p && [1, 3].indexOf(call(p, 'getPlayerState')) >= 0, // 3: loading, after a seek say
+			playing: !!p && isPlaying(p),
 			captions: p ? captions() : '', qualities: manyQualities,
 			signedIn: YT && (typeof known === 'boolean' ? known : /(^|; )(SAPISID|__Secure-3PAPISID)=/.test(document.cookie))
 		};
