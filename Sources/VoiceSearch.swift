@@ -32,6 +32,8 @@ final class VoiceSearch {
     /// Counts the searches, so that late answers to an earlier one are ignored.
     private var turn = 0
     private var youTubeListens = false
+    private var hasSound = false
+    private var triedPhone = false
     private var onSound: ((String) -> Void)?
 
     var isListening: Bool { report != nil }
@@ -54,6 +56,8 @@ final class VoiceSearch {
         self.report = report
         self.onSound = onSound
         youTubeListens = youTube
+        hasSound = false
+        triedPhone = false
         heard = ""
         report(.opening)
         Self.askPermission { [weak self] allowed in
@@ -131,6 +135,7 @@ final class VoiceSearch {
             DispatchQueue.main.async { self?.received(turn, text, isFinal, problem) }
         }
         finish(turn, after: youTubeListens ? Self.youTubeAnswer : Self.firstWord)
+        checkSound(turn)
     }
 
     /// False after telling that it failed.
@@ -142,7 +147,13 @@ final class VoiceSearch {
             return false
         }
         let turn = self.turn
-        Self.feed(request, from: engine.inputNode, youTubeListens ? VoicePCM() : nil) { [weak self] sound in
+        let onLife = { [weak self] in
+            DispatchQueue.main.async {
+                guard let self = self, self.turn == turn else { return }
+                self.hasSound = true
+            }
+        }
+        Self.feed(request, from: engine.inputNode, youTubeListens ? VoicePCM() : nil, onLife) { [weak self] sound in
             DispatchQueue.main.async {
                 guard let self = self, self.turn == turn, self.isListening, self.youTubeListens else { return }
                 self.onSound?(sound)
@@ -159,6 +170,33 @@ final class VoiceSearch {
         }
     }
 
+    /// Some cars announce a microphone and send zeros. A real one is never quite silent.
+    private func checkSound(_ turn: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            guard let self = self, self.turn == turn, self.isListening, !self.hasSound else { return }
+            let session = AVAudioSession.sharedInstance()
+            let inputs = session.availableInputs ?? []
+            CarLog.add("Giọng nói: micro câm, có " + inputs.map { $0.portType.rawValue }.joined(separator: ", "))
+            guard !self.triedPhone, let phone = inputs.first(where: { $0.portType == .builtInMic }) else {
+                self.fail("Micro của xe không có tiếng")
+                return
+            }
+            self.triedPhone = true
+            do {
+                try session.setPreferredInput(phone)
+            } catch {
+                CarLog.add("Giọng nói, không đổi được micro: \(error.localizedDescription)")
+            }
+            guard let engine = self.engine, let request = self.request else { return }
+            engine.stop()
+            engine.inputNode.removeTap(onBus: 0)
+            guard self.open(engine, for: request) else { return }
+            CarLog.add("Giọng nói: chuyển sang \(session.currentRoute.inputs.first?.portType.rawValue ?? "?")")
+            self.report?(.heard("Micro xe không có tiếng, nói vào điện thoại"))
+            self.checkSound(turn)
+        }
+    }
+
     private func reopen(_ turn: Int) {
         guard self.turn == turn, isListening, let engine = engine, let request = request, !engine.isRunning
         else { return }
@@ -171,10 +209,16 @@ final class VoiceSearch {
     /// longer fits the route would crash.
     private nonisolated static func feed(
         _ request: SFSpeechAudioBufferRecognitionRequest, from input: AVAudioInputNode,
-        _ pcm: VoicePCM?, _ onSound: @escaping (String) -> Void
+        _ pcm: VoicePCM?, _ onLife: @escaping () -> Void, _ onSound: @escaping (String) -> Void
     ) {
+        var alive = false
         input.installTap(onBus: 0, bufferSize: 4800, format: nil) { buffer, _ in
             request.append(buffer)
+            if !alive, let samples = buffer.floatChannelData?[0],
+                (0..<Int(buffer.frameLength)).contains(where: { samples[$0] != 0 }) {
+                alive = true
+                onLife()
+            }
             if let sound = pcm?.base64(buffer) { onSound(sound) }
         }
     }
@@ -232,6 +276,7 @@ final class VoiceSearch {
         engine = nil
         if let routeChange = routeChange { NotificationCenter.default.removeObserver(routeChange) }
         routeChange = nil
+        if triedPhone { try? AVAudioSession.sharedInstance().setPreferredInput(nil) }
         AudioKeepAlive.isRecording = false
         // Back to playing: in the recording category the car plays through its telephone channel.
         AudioKeepAlive.activate()
