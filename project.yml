@@ -1,5 +1,5 @@
-# XcodeGen turns this into TabnoIOS.xcodeproj (not checked in).
-name: TabnoIOS
+# XcodeGen turns this into Tabno.xcodeproj (not checked in).
+name: Tabno
 options:
   deploymentTarget:
     iOS: "15.0"
@@ -12,34 +12,20 @@ settings:
     CODE_SIGNING_ALLOWED: NO
     TARGETED_DEVICE_FAMILY: "1"
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-targetTemplates:
-  App:
+targets:
+  Tabno:
     type: application
     platform: iOS
     sources:
       - Sources
       - Assets.xcassets
-targets:
-  TabnoWindow:
-    templates: [App]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.vupduv.tabno.ios.window
-        INFOPLIST_FILE: Config/Window-Info.plist
-        DISPLAY_NAME: Tabno Cửa sổ
-  TabnoMap:
-    templates: [App]
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.vupduv.tabno.ios.map
-        INFOPLIST_FILE: Config/Map-Info.plist
-        DISPLAY_NAME: Tabno Bản đồ
+        PRODUCT_BUNDLE_IDENTIFIER: com.vupduv.tabno.ios
+        INFOPLIST_FILE: Config/Info.plist
+        DISPLAY_NAME: Tabno
 schemes:
-  TabnoWindow:
+  Tabno:
     build:
       targets:
-        TabnoWindow: all
-  TabnoMap:
-    build:
-      targets:
-        TabnoMap: all
+        Tabno: all

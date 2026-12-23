@@ -1,22 +1,18 @@
 import UIKit
 
-enum CarContent: Int {
-    case pattern
-    case web
-}
-
-/// Links the phone screen to whichever car screen is connected.
+/// Links the phone screen to the car screen. One web view, shown on the car.
 @MainActor
 final class CarHub {
     static let shared = CarHub()
 
-    private(set) var content: CarContent = .pattern
-    private(set) var url = URL(string: "https://m.youtube.com")!
+    static let home = URL(string: "https://m.youtube.com")!
+
+    private(set) var url = CarHub.home
     private(set) weak var screen: CarScreenViewController?
 
     func attach(_ screen: CarScreenViewController) {
         self.screen = screen
-        screen.show(content, url: url)
+        screen.load(url)
     }
 
     func detach() {
@@ -24,18 +20,26 @@ final class CarHub {
         screen = nil
     }
 
-    func show(_ content: CarContent) {
-        self.content = content
-        CarLog.add(content == .pattern ? "Chọn hình thử" : "Chọn trang web")
-        screen?.show(content, url: url)
-    }
-
-    func toggle() {
-        show(content == .pattern ? .web : .pattern)
-    }
-
-    func open(_ url: URL) {
+    /// Open an address typed on the phone. Returns false if it is not a usable URL.
+    @discardableResult
+    func open(_ text: String) -> Bool {
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return false }
+        if !text.contains("://") { text = "https://" + text }
+        guard let url = URL(string: text), url.host != nil else {
+            CarLog.add("Địa chỉ không hợp lệ: \(text)")
+            return false
+        }
         self.url = url
-        show(.web)
+        screen?.load(url)
+        return true
     }
+
+    func goHome() {
+        url = CarHub.home
+        screen?.load(url)
+    }
+
+    func goBack() { screen?.goBack() }
+    func reload() { screen?.reload() }
 }

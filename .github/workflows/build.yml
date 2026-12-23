@@ -2,36 +2,32 @@ name: Build
 
 on:
   push:
-    branches: [main, probe-draft]
+    branches: [main, app]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [Window, Map]
     steps:
       - uses: actions/checkout@v7
       - run: brew install xcodegen ldid
       - run: xcodegen generate
       - name: Build
         run: |
-          xcodebuild -project TabnoIOS.xcodeproj -scheme Tabno${{ matrix.variant }} \
+          xcodebuild -project Tabno.xcodeproj -scheme Tabno \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
       - name: Package .tipa (fake-signed, for TrollStore)
         run: |
-          APP=Tabno${{ matrix.variant }}
+          APP=Tabno
           mkdir -p out/Payload
           cp -R "build/Build/Products/Release-iphoneos/$APP.app" out/Payload/
-          ldid -SConfig/${{ matrix.variant }}.entitlements "out/Payload/$APP.app/$APP"
+          ldid -SConfig/Tabno.entitlements "out/Payload/$APP.app/$APP"
           ldid -e "out/Payload/$APP.app/$APP"
           (cd out && zip -qry "$APP.tipa" Payload)
       - uses: actions/upload-artifact@v7
         with:
-          name: Tabno${{ matrix.variant }}
+          name: Tabno
           path: out/*.tipa
           if-no-files-found: error

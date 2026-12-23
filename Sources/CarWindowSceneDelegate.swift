@@ -1,7 +1,8 @@
+import AVFoundation
 import UIKit
 
-/// "Window" variant: a plain UIKit window under the private role UIWindowSceneSessionRoleCarPlay,
-/// unlocked by the SBStarkCapable entitlement. Touches should reach the views directly.
+/// The car window, under the private role UIWindowSceneSessionRoleCarPlay (unlocked by
+/// SBStarkCapable). Touches reach the views directly.
 final class CarWindowSceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
 
@@ -19,11 +20,21 @@ final class CarWindowSceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
         self.window = window
         CarHub.shared.attach(screen)
-        CarLog.add("Đã có cửa sổ xe (cách cửa sổ)")
+        AudioKeepAlive.activate()
+        CarLog.add("Đã có cửa sổ xe")
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
         CarHub.shared.detach()
         window = nil
+    }
+
+    // Keep the audio session alive across phone lock so playback is not torn down.
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        AudioKeepAlive.activate()
+    }
+
+    func sceneWillResignActive(_ scene: UIScene) {
+        CarLog.add("Màn xe tạm nghỉ (có thể do khoá máy)")
     }
 }

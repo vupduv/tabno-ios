@@ -1,106 +1,95 @@
 import UIKit
 import WebKit
 
-/// What the car shows. Both variants use it; only the way the window is obtained differs.
+/// What the car shows: a full-screen web view plus a small bar of touch buttons.
 final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
-    private let pattern = PatternView()
-    private let toggleButton = UIButton(type: .system)
-    private var webView: WKWebView?
+    private var webView: WKWebView!
+    private let bar = UIStackView()
     private var loadedURL: URL?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        fill(pattern)
 
-        // Pressing this on the car screen only works if the car sends real touches.
-        toggleButton.setTitle("Hình thử / Web", for: .normal)
-        toggleButton.setTitleColor(.white, for: .normal)
-        toggleButton.backgroundColor = UIColor(white: 0.15, alpha: 0.85)
-        toggleButton.layer.cornerRadius = 8
-        toggleButton.addTarget(self, action: #selector(togglePressed), for: .touchUpInside)
-        toggleButton.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(toggleButton)
-        NSLayoutConstraint.activate([
-            toggleButton.leadingAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8),
-            toggleButton.bottomAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
-            toggleButton.widthAnchor.constraint(equalToConstant: 150),
-            toggleButton.heightAnchor.constraint(equalToConstant: 44),
-        ])
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        CarLog.add("Màn xe đã hiện: \(Int(view.bounds.width))x\(Int(view.bounds.height)), lề \(view.safeAreaInsets)")
-    }
-
-    func show(_ content: CarContent, url: URL) {
-        loadViewIfNeeded()
-        switch content {
-        case .pattern:
-            webView?.isHidden = true
-            pattern.isHidden = false
-            pattern.start()
-        case .web:
-            pattern.stop()
-            pattern.isHidden = true
-            let webView = makeWebViewIfNeeded()
-            webView.isHidden = false
-            if loadedURL != url {
-                loadedURL = url
-                webView.load(URLRequest(url: url))
-            }
-        }
-    }
-
-    func stop() {
-        pattern.stop()
-        webView?.stopLoading()
-        webView?.removeFromSuperview()
-        webView = nil
-        loadedURL = nil
-    }
-
-    func scrollWeb(by delta: CGFloat) {
-        guard let scroll = webView?.scrollView else { return }
-        let bottom = max(0, scroll.contentSize.height - scroll.bounds.height)
-        scroll.contentOffset.y = min(max(0, scroll.contentOffset.y + delta), bottom)
-    }
-
-    @objc private func togglePressed() {
-        CarLog.add("Bấm được nút trên màn xe")
-        CarHub.shared.toggle()
-    }
-
-    private func makeWebViewIfNeeded() -> WKWebView {
-        if let webView { return webView }
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
-        let webView = WKWebView(frame: view.bounds, configuration: configuration)
+        webView = WKWebView(frame: view.bounds, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.isOpaque = false
         webView.backgroundColor = .black
-        self.webView = webView
-        fill(webView)
-        view.bringSubviewToFront(toggleButton)
-        return webView
-    }
+        webView.allowsBackForwardNavigationGestures = true
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(webView)
 
-    private func fill(_ child: UIView) {
-        child.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(child)
+        buildBar()
+
         let area = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            child.topAnchor.constraint(equalTo: area.topAnchor),
-            child.bottomAnchor.constraint(equalTo: area.bottomAnchor),
-            child.leadingAnchor.constraint(equalTo: area.leadingAnchor),
-            child.trailingAnchor.constraint(equalTo: area.trailingAnchor),
+            webView.topAnchor.constraint(equalTo: area.topAnchor),
+            webView.leadingAnchor.constraint(equalTo: area.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: area.trailingAnchor),
+            webView.bottomAnchor.constraint(equalTo: bar.topAnchor),
+            bar.leadingAnchor.constraint(equalTo: area.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: area.trailingAnchor),
+            bar.bottomAnchor.constraint(equalTo: area.bottomAnchor),
+            bar.heightAnchor.constraint(equalToConstant: 48),
         ])
     }
+
+    private func buildBar() {
+        bar.axis = .horizontal
+        bar.distribution = .fillEqually
+        bar.alignment = .fill
+        bar.backgroundColor = UIColor(white: 0.08, alpha: 0.95)
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bar)
+        bar.addArrangedSubview(makeButton("chevron.backward", #selector(backTapped)))
+        bar.addArrangedSubview(makeButton("house", #selector(homeTapped)))
+        bar.addArrangedSubview(makeButton("arrow.clockwise", #selector(reloadTapped)))
+    }
+
+    private func makeButton(_ symbol: String, _ action: Selector) -> UIButton {
+        let button = UIButton(type: .system)
+        button.setImage(UIImage(systemName: symbol), for: .normal)
+        button.tintColor = .white
+        button.addTarget(self, action: action, for: .touchUpInside)
+        return button
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        CarLog.add("Màn xe đã hiện: \(Int(view.bounds.width))x\(Int(view.bounds.height))")
+    }
+
+    // MARK: Commands
+
+    func load(_ url: URL) {
+        loadViewIfNeeded()
+        loadedURL = url
+        webView.load(URLRequest(url: url))
+    }
+
+    func reload() {
+        if webView.url == nil, let url = loadedURL {
+            webView.load(URLRequest(url: url))
+        } else {
+            webView.reload()
+        }
+    }
+
+    func goBack() {
+        if webView.canGoBack { webView.goBack() } else { CarHub.shared.goHome() }
+    }
+
+    func stop() {
+        webView.stopLoading()
+    }
+
+    @objc private func backTapped() { CarLog.add("Nút Back"); goBack() }
+    @objc private func homeTapped() { CarLog.add("Nút Home"); CarHub.shared.goHome() }
+    @objc private func reloadTapped() { CarLog.add("Nút Tải lại"); reload() }
 
     // MARK: Web view events
 
@@ -116,7 +105,6 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
         withError error: Error
     ) {
-        loadedURL = nil
         CarLog.add("Web không mở được: \(error.localizedDescription)")
     }
 

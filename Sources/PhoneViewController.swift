@@ -1,8 +1,9 @@
 import UIKit
 
-/// Phone side: choose what the car shows, and read the log.
+/// Phone side: a control panel. Because CarPlay shows no keyboard for this kind of window,
+/// typing a search or an address happens here, and the result shows on the car.
 final class PhoneViewController: UIViewController, UITextFieldDelegate {
-    private let address = UITextField()
+    private let field = UITextField()
     private let logView = UITextView()
 
     override func viewDidLoad() {
@@ -11,25 +12,27 @@ final class PhoneViewController: UIViewController, UITextFieldDelegate {
 
         let title = UILabel()
         title.font = .preferredFont(forTextStyle: .title2)
-        title.text = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+        title.text = "Tabno"
 
-        let warning = UILabel()
-        warning.font = .preferredFont(forTextStyle: .footnote)
-        warning.textColor = .secondaryLabel
-        warning.numberOfLines = 0
-        warning.text = "Bản thử nghiệm. Chỉ xem video khi xe đã đỗ."
+        let note = UILabel()
+        note.font = .preferredFont(forTextStyle: .footnote)
+        note.textColor = .secondaryLabel
+        note.numberOfLines = 0
+        note.text = "Gõ từ khoá để tìm trên YouTube, hoặc dán địa chỉ trang. Chỉ xem video khi xe đã đỗ."
 
-        address.borderStyle = .roundedRect
-        address.text = CarHub.shared.url.absoluteString
-        address.keyboardType = .URL
-        address.autocapitalizationType = .none
-        address.autocorrectionType = .no
-        address.returnKeyType = .go
-        address.delegate = self
+        field.borderStyle = .roundedRect
+        field.placeholder = "Tìm trên YouTube hoặc nhập địa chỉ"
+        field.text = CarHub.shared.url.absoluteString
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.returnKeyType = .go
+        field.clearButtonMode = .whileEditing
+        field.delegate = self
 
         let buttons = UIStackView(arrangedSubviews: [
-            makeButton("Hình thử", #selector(showPattern)),
-            makeButton("Mở web", #selector(openWeb)),
+            makeButton("Mở", #selector(openTapped)),
+            makeButton("Trang chủ", #selector(homeTapped)),
+            makeButton("Tải lại", #selector(reloadTapped)),
             makeButton("Gửi log", #selector(shareLog)),
         ])
         buttons.distribution = .fillEqually
@@ -39,7 +42,7 @@ final class PhoneViewController: UIViewController, UITextFieldDelegate {
         logView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         logView.backgroundColor = .secondarySystemBackground
 
-        let stack = UIStackView(arrangedSubviews: [title, warning, address, buttons, logView])
+        let stack = UIStackView(arrangedSubviews: [title, note, field, buttons, logView])
         stack.axis = .vertical
         stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -59,7 +62,7 @@ final class PhoneViewController: UIViewController, UITextFieldDelegate {
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-        openWeb()
+        openTapped()
         return true
     }
 
@@ -72,20 +75,25 @@ final class PhoneViewController: UIViewController, UITextFieldDelegate {
         return button
     }
 
-    @objc private func showPattern() {
-        CarHub.shared.show(.pattern)
+    @objc private func openTapped() {
+        view.endEditing(true)
+        let text = (field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        // A plain phrase (no dot, no scheme) becomes a YouTube search.
+        if !text.contains("."), !text.contains("://") {
+            let query = text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? text
+            CarHub.shared.open("https://m.youtube.com/results?search_query=\(query)")
+        } else {
+            CarHub.shared.open(text)
+        }
     }
 
-    @objc private func openWeb() {
-        view.endEditing(true)
-        var text = (address.text ?? "").trimmingCharacters(in: .whitespaces)
-        if !text.contains("://") { text = "https://" + text }
-        guard let url = URL(string: text), url.host != nil else {
-            CarLog.add("Địa chỉ không hợp lệ")
-            return
-        }
-        CarHub.shared.open(url)
+    @objc private func homeTapped() {
+        CarHub.shared.goHome()
+        field.text = CarHub.shared.url.absoluteString
     }
+
+    @objc private func reloadTapped() { CarHub.shared.reload() }
 
     @objc private func shareLog(_ sender: UIButton) {
         let sheet = UIActivityViewController(
