@@ -263,18 +263,39 @@
 	// YouTube's mobile page answers the car's play, pause and seek, but for every video it says that it has no next or
 	// previous one. It has: its own buttons over the picture. (Not the player's nextVideo(): that leaves a mix or
 	// playlist for a recommendation.)
+	var BUTTONS = '#player-control-container .player-middle-controls-prev-next-button';
 	function playerButton(n) {
-		var b = document.querySelectorAll('#player-control-container .player-middle-controls-prev-next-button')[n];
+		var b = document.querySelectorAll(BUTTONS)[n];
 		return b && !b.disabled && b.getAttribute('aria-disabled') !== 'true' ? b : null;
 	}
+	// After an ad YouTube now and then leaves out all its buttons. Then the list's own row next to the one that plays;
+	// without a list what YouTube suggests first. (nextVideo() does nothing on the mobile page.) False: nowhere to go.
+	function rowBeside(step) {
+		var id = videoId(), rows = [].slice.call(document.querySelectorAll('ytm-playlist-panel-video-renderer a[href*="/watch"]'));
+		// A row has two links, picture and words.
+		var ids = [], links = [];
+		rows.forEach(function (a) {
+			var v = new URL(a.href).searchParams.get('v');
+			if (ids[ids.length - 1] !== v) { ids.push(v); links.push(a); }
+		});
+		var a = ids.indexOf(id) >= 0 && links[ids.indexOf(id) + step];
+		if (!a && step > 0) a = document.querySelector('.related-items-container a[href*="/watch"]');
+		if (a) a.click();
+		return !!a;
+	}
+	function inAd() { return !!document.querySelector('#movie_player.ad-showing'); }
 	var TRACK = {
 		nexttrack: function () {
-			var b = playerButton(1);
+			var b = playerButton(1), id = videoId();
 			if (b) b.click();
+			else if (inAd() || document.querySelector(BUTTONS)) return; // the last one
+			// No button, or one that does nothing.
+			setTimeout(function () { if (id && videoId() === id && !inAd()) rowBeside(1); }, b ? 1500 : 0);
 		},
 		previoustrack: function () {
 			var b = playerButton(0), v = document.querySelector('#movie_player video');
 			if (b) b.click();
+			else if (!inAd() && !document.querySelector(BUTTONS) && rowBeside(-1)) return;
 			else if (v) v.currentTime = 0; // the first one: from its beginning
 		}
 	};
