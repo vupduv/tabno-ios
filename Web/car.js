@@ -230,6 +230,7 @@
 		cc: toggleCaptions,
 		quality: nextQuality,
 		list: toggleList,
+		bar: function (shown) { document.documentElement.classList.toggle('tabno-bar', shown === 'true'); },
 		// While the app listens to the driver, and if nothing came of it.
 		hush: function () {
 			var v = mainVideo();
@@ -314,6 +315,10 @@
 		var on = now === 'video' && fit !== 0 && fitSuits();
 		root.classList.toggle('tabno-cover', on && fit === 1);
 		root.classList.toggle('tabno-stretch', on && fit === 2);
+		if (on && fit === 2) {
+			var v = mainVideo(), r = v && v.videoHeight ? v.videoWidth / v.videoHeight / (innerWidth / innerHeight) : 1;
+			root.style.setProperty('--tabno-stretch', 'scale(' + Math.max(1, 1 / r) + ',' + Math.max(1, r) + ')');
+		}
 		if (changed) {
 			var p = player();
 			if (p && typeof p.setInternalSize === 'function') try { p.setInternalSize(); } catch (err) { }
@@ -541,7 +546,10 @@
 		'html.tabno-video #movie_player video.html5-main-video{left:0 !important;top:0 !important;width:100% !important;' +
 		'height:100% !important;object-fit:contain !important}' +
 		'html.tabno-cover #movie_player video.html5-main-video{object-fit:cover !important}' +
-		'html.tabno-stretch #movie_player video.html5-main-video{object-fit:fill !important}' +
+		// Not object-fit:fill: the iPhone's player leaves the picture as it was.
+		'html.tabno-stretch #movie_player video.html5-main-video{transform:var(--tabno-stretch) !important;transform-origin:50% 50% !important}' +
+		// Captions make room while the app's bar is there.
+		'html.tabno-video.tabno-bar #ytp-caption-window-container{transform:translateY(-' + BAR + 'px)}' +
 		// YouTube's buttons over the picture end above the app's bar; those the bar has are not there twice.
 		'html.tabno-video #player-control-overlay{top:0 !important;height:calc(100vh - ' + BAR + 'px) !important}' +
 		'html.tabno-video .player-controls-top,html.tabno-video .player-controls-bottom-right,' +

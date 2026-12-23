@@ -121,7 +121,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         let fit = addBarKey("Khung hình", "aspectratio") { $0.run("fit") }
         captionsKey = addBarKey("Phụ đề", "captions.bubble") { $0.run("cc") }
         qualityKey = addBarKey("Chất lượng", "slider.horizontal.3") { $0.run("quality") }
-        listKey = addBarKey("Tiếp theo", "text.badge.plus") { $0.run("list") }
+        listKey = addBarKey("Tiếp theo", "list.and.film") { $0.run("list") }
         videoKeys = [fit, captionsKey, qualityKey, listKey]
         updateBar()
     }
@@ -139,14 +139,20 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     /// Shows the bar. Over a playing video only for a while.
     private func showBar() {
         barTimer?.invalidate()
-        bar.isHidden = !keyboard.isHidden
+        setBar(shown: keyboard.isHidden)
         guard mode == "video", isPlaying else { return }
         barTimer = Timer.scheduledTimer(
             timeInterval: Self.barStays, target: self, selector: #selector(hideBar), userInfo: nil, repeats: false)
     }
 
     @objc private func hideBar() {
-        if mode == "video", isPlaying { bar.isHidden = true }
+        if mode == "video", isPlaying { setBar(shown: false) }
+    }
+
+    /// The page moves the captions out of its way.
+    private func setBar(shown: Bool) {
+        bar.isHidden = !shown
+        if mode == "video" { run("bar", String(shown)) }
     }
 
     @objc private func webTouched() { showBar() }
