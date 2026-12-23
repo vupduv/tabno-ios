@@ -345,10 +345,10 @@ async function flowWatch(run) {
   }, [filled, playing]);
   await tab.shot('xem-video');
   await run.check('Chừa chỗ cho thanh nút của app', async () => {
-    const r = await tab.ev(at('#player-control-overlay'));
-    if (!r) return [false, 'không còn #player-control-overlay'];
+    const r = await tab.ev(at('.watch-page-progress-bar'));
+    if (!r) return [false, 'không còn .watch-page-progress-bar'];
     const end = r[1] + r[3];
-    return [r[3] > 100 && end <= OPEN - 44, `lớp nút của YouTube hết ở ${end}/${OPEN}`];
+    return [r[3] > 0 && end <= OPEN - 44, `thanh tiến trình hết ở ${end}/${OPEN}`];
   }, ['Nút trên hình']);
   await run.check('Nút trùng của YouTube đã ẩn', async () => {
     const bad = await tab.ev(`['.player-controls-top', '.player-controls-bottom-right'].flatMap(s => {
@@ -429,6 +429,7 @@ async function flowWatch(run) {
     if (await tab.ev(`${HTML}.contains('tabno-list')`)) await call(tab, 'list()'); // left open by a failure above
     const r = await searchOpens(tab);
     if (!r[0]) return r;
+    await sleep(400); // the picture leaves a moment after the box is there
     const covered = await tab.ev(`${HTML}.contains('tabno-video') || !${BOX}.contains(document.elementFromPoint(...(r => [r.left + r.width / 2, r.top + r.height / 2])(${BOX}.getBoundingClientRect())))`);
     return [!covered, covered ? 'hình video che ô tìm' : ''];
   }, page);
