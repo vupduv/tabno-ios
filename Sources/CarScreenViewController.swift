@@ -72,11 +72,11 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         bar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(bar)
         addBarKey("Quay lại", "chevron.backward") { $0.goBack() }
-        homeKey = addBarKey("Trang chủ", "house") { $0.runOnYouTube("home()") }
-        addBarKey("Tìm kiếm", "magnifyingglass") { $0.runOnYouTube("search()") }
-        subsKey = addBarKey("Kênh đăng ký", "play.rectangle.on.rectangle") { $0.runOnYouTube("subs()") }
+        homeKey = addBarKey("Trang chủ", "house") { $0.runOnYouTube("home") }
+        addBarKey("Tìm kiếm", "magnifyingglass") { $0.runOnYouTube("search") }
+        subsKey = addBarKey("Kênh đăng ký", "play.rectangle.on.rectangle") { $0.runOnYouTube("subs") }
         subsKey.isHidden = true // until the page says someone is signed in
-        youKey = addBarKey("Bạn", "person.crop.circle") { $0.runOnYouTube("you()") }
+        youKey = addBarKey("Bạn", "person.crop.circle") { $0.runOnYouTube("you") }
         addBarKey("Tải lại", "arrow.clockwise") { $0.reload() }
     }
 
@@ -100,14 +100,14 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         keyboard.isHidden = true
         keyboard.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(keyboard)
-        keyboard.onInsert = { [weak self] text in self?.run("insert(text)", ["text": text]) }
-        keyboard.onBackspace = { [weak self] in self?.run("backspace()") }
+        keyboard.onInsert = { [weak self] text in self?.run("insert", text) }
+        keyboard.onBackspace = { [weak self] in self?.run("backspace") }
         keyboard.onSubmit = { [weak self] in
-            self?.run("submit()")
+            self?.run("submit")
             self?.hideKeyboard()
         }
         keyboard.onHide = { [weak self] in
-            self?.run("blur()")
+            self?.run("blur")
             self?.hideKeyboard()
         }
     }
@@ -168,22 +168,27 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         }
     }
 
-    private func run(_ call: String, _ arguments: [String: Any] = [:]) {
-        webView.callAsyncJavaScript(
-            "window.__tabno && window.__tabno.\(call)", arguments: arguments, in: nil, in: .page
-        ) { result in
-            if case .failure(let error) = result {
-                CarLog.add("JS \(call) lỗi: \(error.localizedDescription)")
-            }
+    /// Not callAsyncJavaScript: its Swift version needs libswiftWebKit, which the iOS 18.5
+    /// simulator lacks, and the app then does not start at all.
+    private func run(_ function: String, _ text: String? = nil) {
+        var argument = ""
+        if let text = text {
+            guard let json = try? JSONEncoder().encode(text) else { return }
+            argument = String(decoding: json, as: UTF8.self)
+        }
+        webView.evaluateJavaScript("void (window.__tabno && window.__tabno.\(function)(\(argument)))") {
+            _, error in
+            // Never the text: it can be a password.
+            if let error = error { CarLog.add("JS \(function) lỗi: \(error.localizedDescription)") }
         }
     }
 
     /// For the buttons that work through YouTube's page. Elsewhere (Google sign-in, a page that
     /// never loaded) they lead back to YouTube.
-    private func runOnYouTube(_ call: String) {
+    private func runOnYouTube(_ function: String) {
         let host = webView.url?.host ?? ""
         if host == "youtube.com" || host.hasSuffix(".youtube.com") {
-            run(call)
+            run(function)
         } else {
             load(CarHub.home)
         }
@@ -248,7 +253,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         CarLog.add("Web tải xong: \(webView.url?.host ?? "?")")
         if opensKeyboardWhenLoaded {
             opensKeyboardWhenLoaded = false
-            run("search()")
+            run("search")
         }
     }
 
