@@ -582,7 +582,8 @@
 		if (Date.now() - videoAt < 1000) return;
 		if (innerWidth !== widthSeen) tallest = 0;
 		widthSeen = innerWidth;
-		tallest = Math.max(tallest, innerHeight);
+		// In a page's first second the window may still be as high as for the video before it; no keyboard that early.
+		tallest = performance.now() < 1000 ? innerHeight : Math.max(tallest, innerHeight);
 		if (document.documentElement) document.documentElement.classList.toggle('tabno-low', tallest > 0 && tallest < LOW);
 	}
 	if (YT) addEventListener('resize', lowScreen);
