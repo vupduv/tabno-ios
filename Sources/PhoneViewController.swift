@@ -1,7 +1,7 @@
 import UIKit
 
-/// Phone side: a control panel. Because CarPlay shows no keyboard for this kind of window,
-/// typing a search or an address happens here, and the result shows on the car.
+/// Phone side: a control panel. A search or an address typed here opens on the car, which also
+/// has a keyboard of its own (CarKeyboardView).
 final class PhoneViewController: UIViewController, UITextFieldDelegate {
     private let field = UITextField()
     private let logView = UITextView()

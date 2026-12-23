@@ -1,10 +1,17 @@
 import UIKit
 import WebKit
 
-/// What the car shows: a full-screen web view plus a small bar of touch buttons.
+/// What the car shows: a web view, and under it either a bar of buttons or the keyboard.
+/// The bar takes the place of YouTube's own tabs, which Web/car.js hides.
 final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private var webView: WKWebView!
     private let bar = UIStackView()
+    private let keyboard = CarKeyboardView()
+    private var webAboveBar: NSLayoutConstraint!
+    private var webAboveKeyboard: NSLayoutConstraint!
+    private var homeKey: CarKey!
+    private var subsKey: CarKey!
+    private var youKey: CarKey!
     private var loadedURL: URL?
 
     override func viewDidLoad() {
@@ -14,27 +21,41 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
+        configuration.userContentController = makeUserContent()
         webView = WKWebView(frame: view.bounds, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.isOpaque = false
         webView.backgroundColor = .black
+        webView.scrollView.showsVerticalScrollIndicator = false
+        webView.scrollView.showsHorizontalScrollIndicator = false
         webView.allowsBackForwardNavigationGestures = true
         webView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(webView)
 
         buildBar()
+        buildKeyboard()
 
         let area = view.safeAreaLayoutGuide
+        webAboveBar = webView.bottomAnchor.constraint(equalTo: bar.topAnchor)
+        webAboveKeyboard = webView.bottomAnchor.constraint(equalTo: keyboard.topAnchor)
+        // About half of the usual 344 pt; no taller than a finger needs on a bigger screen.
+        let keyboardHeight = keyboard.heightAnchor.constraint(equalTo: area.heightAnchor, multiplier: 0.49)
+        keyboardHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
             webView.topAnchor.constraint(equalTo: area.topAnchor),
             webView.leadingAnchor.constraint(equalTo: area.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: area.trailingAnchor),
-            webView.bottomAnchor.constraint(equalTo: bar.topAnchor),
+            webAboveBar,
             bar.leadingAnchor.constraint(equalTo: area.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: area.trailingAnchor),
             bar.bottomAnchor.constraint(equalTo: area.bottomAnchor),
-            bar.heightAnchor.constraint(equalToConstant: 48),
+            bar.heightAnchor.constraint(equalToConstant: 44),
+            keyboard.leadingAnchor.constraint(equalTo: area.leadingAnchor),
+            keyboard.trailingAnchor.constraint(equalTo: area.trailingAnchor),
+            keyboard.bottomAnchor.constraint(equalTo: area.bottomAnchor),
+            keyboard.heightAnchor.constraint(lessThanOrEqualToConstant: 240),
+            keyboardHeight,
         ])
     }
 
@@ -42,20 +63,125 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         bar.axis = .horizontal
         bar.distribution = .fillEqually
         bar.alignment = .fill
-        bar.backgroundColor = UIColor(white: 0.08, alpha: 0.95)
+        bar.backgroundColor = UIColor(white: 0.08, alpha: 1)
         bar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(bar)
-        bar.addArrangedSubview(makeButton("chevron.backward", #selector(backTapped)))
-        bar.addArrangedSubview(makeButton("house", #selector(homeTapped)))
-        bar.addArrangedSubview(makeButton("arrow.clockwise", #selector(reloadTapped)))
+        addBarKey("Quay lại", "chevron.backward") { $0.goBack() }
+        homeKey = addBarKey("Trang chủ", "house") { $0.runOnYouTube("home()") }
+        addBarKey("Tìm kiếm", "magnifyingglass") { $0.runOnYouTube("search()") }
+        subsKey = addBarKey("Kênh đăng ký", "play.rectangle.on.rectangle") { $0.runOnYouTube("subs()") }
+        subsKey.isHidden = true // until the page says someone is signed in
+        youKey = addBarKey("Bạn", "person.crop.circle") { $0.runOnYouTube("you()") }
+        addBarKey("Tải lại", "arrow.clockwise") { $0.reload() }
     }
 
-    private func makeButton(_ symbol: String, _ action: Selector) -> UIButton {
-        let button = UIButton(type: .system)
-        button.setImage(UIImage(systemName: symbol), for: .normal)
-        button.tintColor = .white
-        button.addTarget(self, action: action, for: .touchUpInside)
-        return button
+    @discardableResult
+    private func addBarKey(
+        _ name: String, _ symbol: String, _ act: @escaping (CarScreenViewController) -> Void
+    ) -> CarKey {
+        let key = CarKey(name: name, symbol: symbol)
+        key.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            CarLog.add("Nút \(name)")
+            act(self)
+        }, for: .touchUpInside)
+        bar.addArrangedSubview(key)
+        return key
+    }
+
+    // MARK: Keyboard
+
+    private func buildKeyboard() {
+        keyboard.isHidden = true
+        keyboard.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(keyboard)
+        keyboard.onInsert = { [weak self] text in self?.run("insert(text)", ["text": text]) }
+        keyboard.onBackspace = { [weak self] in self?.run("backspace()") }
+        keyboard.onSubmit = { [weak self] in
+            self?.run("submit()")
+            self?.hideKeyboard()
+        }
+        keyboard.onHide = { [weak self] in
+            self?.run("blur()")
+            self?.hideKeyboard()
+        }
+    }
+
+    private func showKeyboard(for kind: CarKeyboardView.Kind) {
+        if !keyboard.isHidden, keyboard.kind == kind { return }
+        CarLog.add("Mở bàn phím (\(kind.rawValue))")
+        keyboard.reset(for: kind)
+        setKeyboard(shown: true)
+    }
+
+    private func hideKeyboard() {
+        guard !keyboard.isHidden else { return }
+        CarLog.add("Đóng bàn phím")
+        keyboard.stopRepeat()
+        setKeyboard(shown: false)
+    }
+
+    private func setKeyboard(shown: Bool) {
+        keyboard.isHidden = !shown
+        bar.isHidden = shown
+        // Off before on: both at once would conflict.
+        (shown ? webAboveBar : webAboveKeyboard).isActive = false
+        (shown ? webAboveKeyboard : webAboveBar).isActive = true
+    }
+
+    // MARK: Page script (Web/car.js)
+
+    private func makeUserContent() -> WKUserContentController {
+        let content = WKUserContentController()
+        content.add(PageMessages(self), name: "tabno")
+        if let url = Bundle.main.url(forResource: "car", withExtension: "js"),
+            let source = try? String(contentsOf: url, encoding: .utf8) {
+            content.addUserScript(
+                WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        } else {
+            CarLog.add("Thiếu car.js trong app")
+        }
+        return content
+    }
+
+    fileprivate func received(_ body: [String: Any]) {
+        switch body["type"] as? String {
+        case "keyboard":
+            if body["open"] as? Bool == true {
+                showKeyboard(for: CarKeyboardView.Kind(rawValue: body["kind"] as? String ?? "") ?? .text)
+            } else {
+                hideKeyboard()
+            }
+        case "state":
+            let path = body["path"] as? String ?? ""
+            subsKey.isHidden = body["signedIn"] as? Bool != true
+            homeKey.isSelected = path == "/"
+            subsKey.isSelected = path.hasPrefix("/feed/subscriptions")
+            youKey.isSelected = path.hasPrefix("/feed/you") || path.hasPrefix("/feed/library")
+        default:
+            break
+        }
+    }
+
+    private func run(_ call: String, _ arguments: [String: Any] = [:]) {
+        webView.callAsyncJavaScript(
+            "window.__tabno && window.__tabno.\(call)", arguments: arguments, in: nil, in: .page
+        ) { result in
+            if case .failure(let error) = result {
+                CarLog.add("JS \(call) lỗi: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// For the buttons that work through YouTube's page. Elsewhere (Google sign-in, a page that
+    /// never loaded) they lead back to YouTube.
+    private func runOnYouTube(_ call: String) {
+        let host = webView.url?.host ?? ""
+        if host == "youtube.com" || host.hasSuffix(".youtube.com") {
+            run(call)
+        } else {
+            CarHub.shared.goHome()
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -87,11 +213,12 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         webView.stopLoading()
     }
 
-    @objc private func backTapped() { CarLog.add("Nút Back"); goBack() }
-    @objc private func homeTapped() { CarLog.add("Nút Home"); CarHub.shared.goHome() }
-    @objc private func reloadTapped() { CarLog.add("Nút Tải lại"); reload() }
-
     // MARK: Web view events
+
+    // The input the keyboard was open for is gone with its page.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        hideKeyboard()
+    }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         CarLog.add("Web tải xong: \(webView.url?.host ?? "?")")
@@ -110,6 +237,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         CarLog.add("Tiến trình web bị iOS tắt, tải lại")
+        hideKeyboard()
         webView.reload()
     }
 
@@ -120,5 +248,20 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     ) -> WKWebView? {
         webView.load(navigationAction.request)
         return nil
+    }
+}
+
+/// Passes the page's messages on. The web view keeps its handler alive, so this holds the screen
+/// weakly.
+private final class PageMessages: NSObject, WKScriptMessageHandler {
+    private weak var screen: CarScreenViewController?
+
+    init(_ screen: CarScreenViewController) { self.screen = screen }
+
+    func userContentController(
+        _ controller: WKUserContentController, didReceive message: WKScriptMessage
+    ) {
+        guard let body = message.body as? [String: Any] else { return }
+        screen?.received(body)
     }
 }
