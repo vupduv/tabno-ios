@@ -178,6 +178,28 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         }
     }
 
+    /// What the page's video is doing, for CarHealth; nil without a video. The frame counters are
+    /// left out where WebKit has none.
+    func videoStats(_ done: @escaping ([String: Any]?) -> Void) {
+        let script = """
+            var v = document.querySelector('#movie_player video') || document.querySelector('video');
+            if (!v) return null;
+            var q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+            var stats = {
+                source: v.currentSrc, position: v.currentTime, paused: v.paused,
+                width: v.videoWidth, height: v.videoHeight
+            };
+            var frames = q ? q.totalVideoFrames : v.webkitDecodedFrameCount;
+            var dropped = q ? q.droppedVideoFrames : v.webkitDroppedFrameCount;
+            if (typeof frames === 'number') stats.frames = frames;
+            if (typeof dropped === 'number') stats.dropped = dropped;
+            return stats;
+            """
+        webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
+            done((try? result.get()) as? [String: Any])
+        }
+    }
+
     /// For the buttons that work through YouTube's page. Elsewhere (Google sign-in, a page that
     /// never loaded) they lead back to YouTube.
     private func runOnYouTube(_ call: String) {
@@ -265,6 +287,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         CarLog.add("Tiến trình web bị iOS tắt, tải lại")
+        CarHealth.shared.webKills += 1
         hideKeyboard()
         webView.reload()
     }

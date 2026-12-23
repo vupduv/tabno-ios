@@ -105,14 +105,17 @@ final class PhoneViewController: UIViewController, UITextFieldDelegate {
     @objc private func reloadTapped() { CarHub.shared.reload() }
 
     @objc private func shareLog(_ sender: UIButton) {
-        let sheet = UIActivityViewController(
-            activityItems: [CarLog.lines.joined(separator: "\n")], applicationActivities: nil)
+        var text = CarLog.lines.joined(separator: "\n")
+        if let previous = CarLog.previous {
+            text = "--- Nhật ký trước đó ---\n\(previous)\n--- Nhật ký lần này ---\n\(text)"
+        }
+        let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
         sheet.popoverPresentationController?.sourceView = sender
         present(sheet, animated: true)
     }
 
     @objc private func refreshLog() {
-        logView.text = CarLog.lines.joined(separator: "\n")
+        logView.text = CarLog.lines.suffix(300).joined(separator: "\n") // all of it goes to Gửi log
         logView.scrollRangeToVisible(NSRange(location: (logView.text as NSString).length, length: 0))
     }
 }

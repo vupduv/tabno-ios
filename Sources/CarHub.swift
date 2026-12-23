@@ -13,9 +13,11 @@ final class CarHub {
     func attach(_ screen: CarScreenViewController) {
         self.screen = screen
         screen.load(url)
+        CarHealth.shared.start(screen)
     }
 
     func detach() {
+        CarHealth.shared.stop()
         screen?.stop()
         screen = nil
     }
