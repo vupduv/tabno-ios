@@ -5,7 +5,11 @@ import UIKit
 /// app (and tear down the car web view) when the phone screen is locked.
 @MainActor
 enum AudioKeepAlive {
+    /// VoiceSearch has the microphone: the playback category would take it away.
+    static var isRecording = false
+
     static func activate() {
+        guard !isRecording else { return }
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .moviePlayback, options: [])

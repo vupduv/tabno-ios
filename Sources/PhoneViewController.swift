@@ -5,22 +5,30 @@ import UIKit
 final class PhoneViewController: UIViewController, UITextFieldDelegate {
     private let field = UITextField()
     private let logView = UITextView()
+    private static let rowHeight: CGFloat = 48
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = CarLook.phonePage
+        view.tintColor = CarLook.accent
 
         let title = UILabel()
-        title.font = .preferredFont(forTextStyle: .title2)
+        title.font = .systemFont(ofSize: 28, weight: .bold)
+        title.textColor = CarLook.phoneText
         title.text = "Tabno"
 
         let note = UILabel()
-        note.font = .preferredFont(forTextStyle: .footnote)
-        note.textColor = .secondaryLabel
+        note.font = CarLook.secondaryFont
+        note.textColor = CarLook.phoneSecondaryText
         note.numberOfLines = 0
         note.text = "Gõ từ khoá để tìm trên YouTube, hoặc dán địa chỉ trang. Chỉ xem video khi xe đã đỗ."
 
-        field.borderStyle = .roundedRect
+        field.backgroundColor = CarLook.phoneSurface
+        field.textColor = CarLook.phoneText
+        field.font = .systemFont(ofSize: 17)
+        field.layer.cornerRadius = CarLook.radius
+        field.leftView = UIView(frame: CGRect(x: 0, y: 0, width: CarLook.margin, height: 0))
+        field.leftViewMode = .always
         field.placeholder = "Tìm trên YouTube hoặc nhập địa chỉ"
         field.text = CarHub.shared.url.absoluteString
         field.autocapitalizationType = .none
@@ -29,18 +37,25 @@ final class PhoneViewController: UIViewController, UITextFieldDelegate {
         field.clearButtonMode = .whileEditing
         field.delegate = self
 
+        let open = makeButton("Mở", #selector(openTapped), isMain: true)
+        let entry = UIStackView(arrangedSubviews: [field, open])
+        entry.spacing = CarLook.gap
+
         let buttons = UIStackView(arrangedSubviews: [
-            makeButton("Mở", #selector(openTapped)),
             makeButton("Trang chủ", #selector(homeTapped)),
             makeButton("Tải lại", #selector(reloadTapped)),
             makeButton("Gửi log", #selector(shareLog)),
         ])
         buttons.distribution = .fillEqually
-        buttons.spacing = 8
+        buttons.spacing = CarLook.gap
 
         logView.isEditable = false
-        logView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        logView.backgroundColor = .secondarySystemBackground
+        logView.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        logView.textColor = CarLook.phoneSecondaryText
+        logView.backgroundColor = CarLook.phoneSurface
+        logView.layer.cornerRadius = CarLook.radius
+        logView.textContainerInset = UIEdgeInsets(
+            top: CarLook.margin, left: CarLook.gap, bottom: CarLook.margin, right: CarLook.gap)
 
         let preview = makeButton("Xem thử các cỡ màn xe", #selector(previewTapped))
 
@@ -55,19 +70,22 @@ final class PhoneViewController: UIViewController, UITextFieldDelegate {
         sharp.alignment = .center
         sharp.spacing = 12
 
-        let stack = UIStackView(arrangedSubviews: [title, note, field, buttons, preview, sharp, logView])
+        let stack = UIStackView(arrangedSubviews: [title, note, entry, buttons, preview, sharp, logView])
         stack.axis = .vertical
-        stack.spacing = 12
+        stack.spacing = CarLook.margin
+        stack.setCustomSpacing(CarLook.gap, after: buttons)
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         let area = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: area.topAnchor, constant: 12),
-            stack.bottomAnchor.constraint(equalTo: area.bottomAnchor, constant: -12),
-            stack.leadingAnchor.constraint(equalTo: area.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: area.trailingAnchor, constant: -16),
-            buttons.heightAnchor.constraint(equalToConstant: 44),
-            preview.heightAnchor.constraint(equalToConstant: 44),
+            stack.topAnchor.constraint(equalTo: area.topAnchor, constant: CarLook.margin),
+            stack.bottomAnchor.constraint(equalTo: area.bottomAnchor, constant: -CarLook.margin),
+            stack.leadingAnchor.constraint(equalTo: area.leadingAnchor, constant: CarLook.margin),
+            stack.trailingAnchor.constraint(equalTo: area.trailingAnchor, constant: -CarLook.margin),
+            entry.heightAnchor.constraint(equalToConstant: Self.rowHeight),
+            open.widthAnchor.constraint(equalToConstant: 76),
+            buttons.heightAnchor.constraint(equalToConstant: Self.rowHeight),
+            preview.heightAnchor.constraint(equalToConstant: Self.rowHeight),
         ])
 
         NotificationCenter.default.addObserver(
@@ -75,16 +93,24 @@ final class PhoneViewController: UIViewController, UITextFieldDelegate {
         refreshLog()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // Here and now: once on the road, nobody looks at the phone for these questions.
+        VoiceSearch.askPermission()
+    }
+
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         openTapped()
         return true
     }
 
-    private func makeButton(_ title: String, _ action: Selector) -> UIButton {
+    private func makeButton(_ title: String, _ action: Selector, isMain: Bool = false) -> UIButton {
         let button = UIButton(type: .system)
         button.setTitle(title, for: .normal)
-        button.backgroundColor = .secondarySystemBackground
-        button.layer.cornerRadius = 8
+        button.setTitleColor(isMain ? CarLook.text : CarLook.phoneText, for: .normal)
+        button.titleLabel?.font = CarLook.buttonFont
+        button.backgroundColor = isMain ? CarLook.accent : CarLook.phoneSurface
+        button.layer.cornerRadius = CarLook.radius
         button.addTarget(self, action: action, for: .touchUpInside)
         return button
     }
