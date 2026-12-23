@@ -5,6 +5,8 @@ import WebKit
 /// The bar takes the place of YouTube's own tabs, which Web/car.js hides.
 final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private var webView: WKWebView!
+    /// The web view's place on the screen; the web view itself can be laid out larger and scaled.
+    private let webArea = UIView()
     private let bar = UIStackView()
     private let keyboard = CarKeyboardView()
     private var webAboveBar: NSLayoutConstraint!
@@ -25,7 +27,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.userContentController = makeUserContent()
-        webView = WKWebView(frame: view.bounds, configuration: configuration)
+        webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.isOpaque = false
@@ -33,23 +35,25 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         webView.scrollView.showsVerticalScrollIndicator = false
         webView.scrollView.showsHorizontalScrollIndicator = false
         webView.allowsBackForwardNavigationGestures = true
-        webView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(webView)
+        webArea.clipsToBounds = true
+        webArea.translatesAutoresizingMaskIntoConstraints = false
+        webArea.addSubview(webView)
+        view.addSubview(webArea)
 
         buildBar()
         buildKeyboard()
 
         let area = view.safeAreaLayoutGuide
-        webAboveBar = webView.bottomAnchor.constraint(equalTo: bar.topAnchor)
-        webAboveKeyboard = webView.bottomAnchor.constraint(equalTo: keyboard.topAnchor)
+        webAboveBar = webArea.bottomAnchor.constraint(equalTo: bar.topAnchor)
+        webAboveKeyboard = webArea.bottomAnchor.constraint(equalTo: keyboard.topAnchor)
         // About half of the test car's 344 pt. Many cars have only 240: rows of 36 pt at least,
         // and no taller than a finger needs on a bigger screen.
         let keyboardHeight = keyboard.heightAnchor.constraint(equalTo: area.heightAnchor, multiplier: 0.49)
         keyboardHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            webView.topAnchor.constraint(equalTo: area.topAnchor),
-            webView.leadingAnchor.constraint(equalTo: area.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: area.trailingAnchor),
+            webArea.topAnchor.constraint(equalTo: area.topAnchor),
+            webArea.leadingAnchor.constraint(equalTo: area.leadingAnchor),
+            webArea.trailingAnchor.constraint(equalTo: area.trailingAnchor),
             webAboveBar,
             bar.leadingAnchor.constraint(equalTo: area.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: area.trailingAnchor),
@@ -220,18 +224,23 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let zoom = Self.pageZoom(for: view.safeAreaLayoutGuide.layoutFrame.size)
-        if webView.pageZoom != zoom { webView.pageZoom = zoom }
+        // Laid out at 1/scale and scaled down as a whole. Not WKWebView.pageZoom: YouTube then
+        // fills only that share of the width.
+        let scale = Self.pageScale(for: view.safeAreaLayoutGuide.layoutFrame.size)
+        let area = webArea.bounds
+        webView.transform = CGAffineTransform(scaleX: scale, y: scale)
+        webView.bounds = CGRect(x: 0, y: 0, width: area.width / scale, height: area.height / scale)
+        webView.center = CGPoint(x: area.midX, y: area.midY)
     }
 
     /// Smaller pages in low or narrow windows. YouTube wants 320 x 300 CSS px, and from 600 across
     /// puts two videos side by side. Never under 0.8: titles would be too small to read in a car.
     /// By the whole window, so the page does not change size when the keyboard opens.
-    private static func pageZoom(for window: CGSize) -> CGFloat {
+    private static func pageScale(for window: CGSize) -> CGFloat {
         guard window.width > 0, window.height > 0 else { return 1 }
-        var zoom = min(1, window.width / 320, window.height / 300)
-        if window.width >= 540 { zoom = min(zoom, window.width / 620) }
-        return max(0.8, zoom)
+        var scale = min(1, window.width / 320, window.height / 300)
+        if window.width >= 540 { scale = min(scale, window.width / 620) }
+        return max(0.8, scale)
     }
 
     override func viewDidAppear(_ animated: Bool) {
