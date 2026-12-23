@@ -163,6 +163,8 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
             homeKey.isSelected = path == "/"
             subsKey.isSelected = path.hasPrefix("/feed/subscriptions")
             youKey.isSelected = path.hasPrefix("/feed/you") || path.hasPrefix("/feed/library")
+        case "log":
+            CarLog.add(body["text"] as? String ?? "")
         default:
             break
         }
