@@ -7,7 +7,12 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15-intel # the arm64 ones can be out of stock for hours
+    # Either kind can be out of stock for hours: the first one done will do.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -41,6 +46,6 @@ jobs:
           (cd out && zip -qry "$APP.tipa" Payload)
       - uses: actions/upload-artifact@v7
         with:
-          name: Tabno
+          name: Tabno-${{ matrix.runner }}
           path: out/*.tipa
           if-no-files-found: error
