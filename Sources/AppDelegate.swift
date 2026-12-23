@@ -24,6 +24,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     ) -> Bool {
         CarLog.add("Mở app, iOS \(UIDevice.current.systemVersion)")
         AudioKeepAlive.activate()
+        CarScrollStrip.disable()
         return true
     }
 }
