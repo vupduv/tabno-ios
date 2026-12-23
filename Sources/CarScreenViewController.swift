@@ -5,7 +5,7 @@ import WebKit
 /// The bar takes the place of YouTube's own tabs, which Web/car.js hides.
 /// While a video is watched the picture has the whole window: the bar lies over its lower edge, with
 /// what a driver changes on a video, and goes away by itself.
-final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, UIGestureRecognizerDelegate {
     private var webView: WKWebView!
     /// The web view's place on the screen; the web view itself can be laid out larger and scaled.
     private let webArea = UIView()
@@ -13,6 +13,8 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     private let keyboard = CarKeyboardView()
     private let voice = VoiceSearch()
     private let voicePanel = CarVoicePanel()
+    /// Changes with every search and every closing, so that a late closing misses the next search.
+    private var voiceTurn = 0
     private var webAboveBar: NSLayoutConstraint!
     private var webAboveKeyboard: NSLayoutConstraint!
     private var webToBottom: NSLayoutConstraint!
@@ -57,6 +59,11 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         webArea.clipsToBounds = true
         webArea.translatesAutoresizingMaskIntoConstraints = false
         webArea.addSubview(webView)
+        // Not left to the page alone: it may hang while the bar is away.
+        let touch = UITapGestureRecognizer(target: self, action: #selector(webTouched))
+        touch.cancelsTouchesInView = false
+        touch.delegate = self
+        webArea.addGestureRecognizer(touch)
         view.addSubview(webArea)
 
         buildBar()
@@ -142,6 +149,13 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         if mode == "video", isPlaying { bar.isHidden = true }
     }
 
+    @objc private func webTouched() { showBar() }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool { true }
+
     private func layoutWeb() {
         // Off before on: two at once would conflict.
         let bottom: NSLayoutConstraint =
@@ -209,10 +223,14 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
     private func startVoice() {
         guard !voice.isListening else { return }
+        voiceTurn += 1
+        let turn = voiceTurn
         run("hush") // the microphone would hear the video
         voice.start { [weak self] event in
             guard let self = self else { return }
             switch event {
+            case .opening:
+                self.voicePanel.show("Đang mở micro…")
             case .listening:
                 self.voicePanel.show("Nói tên bài hát, ca sĩ…")
             case .heard(let text):
@@ -221,21 +239,24 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
                 self.voicePanel.show(text)
                 CarLog.add("Tìm bằng giọng nói (\(text.count) ký tự)")
                 self.search(text)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-                    self?.closeVoice(resume: false)
-                }
+                self.closeVoice(turn, after: 1, resume: false)
             case .failed(let reason):
                 self.voicePanel.show(reason, isError: true)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-                    self?.closeVoice(resume: true)
-                }
+                self.closeVoice(turn, after: 3, resume: true)
             }
         }
     }
 
-    /// Late calls, after a new search has begun, do nothing.
+    private func closeVoice(_ turn: Int, after delay: TimeInterval, resume: Bool) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self = self, self.voiceTurn == turn else { return }
+            self.closeVoice(resume: resume)
+        }
+    }
+
     private func closeVoice(resume: Bool) {
         guard !voicePanel.isHidden else { return }
+        voiceTurn += 1
         voicePanel.isHidden = true
         voice.cancel()
         if resume { run("unhush") }
@@ -405,6 +426,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     }
 
     func stop() {
+        closeVoice(resume: false) // or the microphone stays open with the car gone
         webView.stopLoading()
     }
 
@@ -413,6 +435,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     // The input the keyboard was open for is gone with its page.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         hideKeyboard()
+        leaveVideo() // car.js tells anew, where it runs
     }
 
     /// The bar must not stay away over a page that no longer speaks to us.

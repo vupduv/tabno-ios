@@ -567,8 +567,11 @@
 
 	// The page's height without the keyboard, which only ever makes it lower: the most seen at this width. (The width
 	// changes with the car's window and the app's zoom.)
-	var LOW = 280, widthSeen = 0, tallest = 0;
+	var LOW = 280, widthSeen = 0, tallest = 0, videoAt = 0;
 	function lowScreen() {
+		// A video's page is higher by the app's bar, and for a moment after it.
+		if (document.documentElement && document.documentElement.classList.contains('tabno-video')) videoAt = Date.now();
+		if (Date.now() - videoAt < 1000) return;
 		if (innerWidth !== widthSeen) tallest = 0;
 		widthSeen = innerWidth;
 		tallest = Math.max(tallest, innerHeight);
@@ -594,7 +597,7 @@
 		if (now && qualities().length) manyQualities = true;
 		var state = {
 			type: 'state', path: location.pathname, mode: now,
-			playing: !!p && call(p, 'getPlayerState') === 1,
+			playing: !!p && [1, 3].indexOf(call(p, 'getPlayerState')) >= 0, // 3: loading, after a seek say
 			captions: p ? captions() : '', qualities: manyQualities,
 			signedIn: YT && (typeof known === 'boolean' ? known : /(^|; )(SAPISID|__Secure-3PAPISID)=/.test(document.cookie))
 		};
@@ -606,6 +609,12 @@
 	tick();
 	document.addEventListener('readystatechange', tick);
 	setInterval(tick, 500);
+	// Back to a page kept in memory: it has told its state long ago, and the app has another page's.
+	addEventListener('pageshow', function (ev) {
+		if (!ev.persisted) return;
+		last = '';
+		tick();
+	});
 
 	addEventListener('load', function () {
 		var asked = 0;

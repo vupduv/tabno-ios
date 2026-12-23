@@ -6,6 +6,7 @@ import Speech
 @MainActor
 final class VoiceSearch {
     enum Event {
+        case opening // may wait for an answer to iOS's questions
         case listening
         case heard(String)
         case done(String)
@@ -21,6 +22,7 @@ final class VoiceSearch {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var silence: DispatchWorkItem?
+    private var routeChange: NSObjectProtocol?
     private var report: ((Event) -> Void)?
     private var heard = ""
     private var began = Date()
@@ -44,7 +46,7 @@ final class VoiceSearch {
         let turn = self.turn
         self.report = report
         heard = ""
-        report(.listening)
+        report(.opening)
         Self.askPermission { [weak self] allowed in
             guard let self = self, self.turn == turn, self.isListening else { return }
             if allowed {
@@ -70,29 +72,29 @@ final class VoiceSearch {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.taskHint = .search
+        self.engine = engine
+        self.request = request
+        AudioKeepAlive.isRecording = true
         do {
             try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetooth, .defaultToSpeaker])
             try session.setActive(true)
-            let format = engine.inputNode.outputFormat(forBus: 0)
-            // installTap crashes on a format like this: no microphone on the route.
-            guard format.sampleRate > 0, format.channelCount > 0 else {
-                fail("Không thấy micro")
-                return
-            }
-            Self.feed(request, from: engine.inputNode, format)
-            engine.prepare()
-            try engine.start()
         } catch {
-            CarLog.add("Giọng nói, lỗi micro: \(error.localizedDescription)")
-            engine.inputNode.removeTap(onBus: 0)
+            CarLog.add("Giọng nói, lỗi audio session: \(error.localizedDescription)")
             fail("Micro đang bận, thử lại")
             return
         }
+        guard open(engine, for: request) else { return }
+        // From the car's loudspeaker to its microphone the sample rate can change under way: the
+        // engine then stops by itself.
+        routeChange = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+        ) { [weak self] _ in
+            DispatchQueue.main.async { self?.reopen(turn) }
+        }
         let input = session.currentRoute.inputs.first
         CarLog.add("Giọng nói: nghe bằng \(input?.portType.rawValue ?? "?")")
-        self.engine = engine
-        self.request = request
         began = Date()
+        report?(.listening)
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
             let isFinal = result?.isFinal == true
@@ -102,11 +104,40 @@ final class VoiceSearch {
         finish(turn, after: Self.firstWord)
     }
 
-    /// Outside the main actor: the tap is called on an audio thread.
+    /// False after telling that it failed.
+    private func open(_ engine: AVAudioEngine, for request: SFSpeechAudioBufferRecognitionRequest) -> Bool {
+        let format = engine.inputNode.outputFormat(forBus: 0)
+        // No microphone on the route; installTap would crash.
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            fail("Không thấy micro")
+            return false
+        }
+        Self.feed(request, from: engine.inputNode)
+        engine.prepare()
+        do {
+            try engine.start()
+            return true
+        } catch {
+            CarLog.add("Giọng nói, lỗi micro: \(error.localizedDescription)")
+            fail("Micro đang bận, thử lại")
+            return false
+        }
+    }
+
+    private func reopen(_ turn: Int) {
+        guard self.turn == turn, isListening, let engine = engine, let request = request, !engine.isRunning
+        else { return }
+        CarLog.add("Giọng nói: đường tiếng đổi, mở lại micro")
+        engine.inputNode.removeTap(onBus: 0)
+        _ = open(engine, for: request)
+    }
+
+    /// Outside the main actor: the tap is called on an audio thread. No format given: one that no
+    /// longer fits the route would crash.
     private nonisolated static func feed(
-        _ request: SFSpeechAudioBufferRecognitionRequest, from input: AVAudioInputNode, _ format: AVAudioFormat
+        _ request: SFSpeechAudioBufferRecognitionRequest, from input: AVAudioInputNode
     ) {
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in request.append(buffer) }
+        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, _ in request.append(buffer) }
     }
 
     private func received(_ turn: Int, _ text: String?, _ isFinal: Bool, _ problem: String?) {
@@ -159,6 +190,9 @@ final class VoiceSearch {
             engine.inputNode.removeTap(onBus: 0)
         }
         engine = nil
+        if let routeChange = routeChange { NotificationCenter.default.removeObserver(routeChange) }
+        routeChange = nil
+        AudioKeepAlive.isRecording = false
         // Back to playing: in the recording category the car plays through its telephone channel.
         AudioKeepAlive.activate()
     }
