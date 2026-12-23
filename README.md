@@ -6,6 +6,21 @@ Xem YouTube trên màn hình xe qua CarPlay, cho iPhone cá nhân và người t
 
 Chỉ xem video khi xe đã đỗ. CarPlay không tự chặn app này khi xe chạy.
 
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/home.webp" width="260" alt="Trang chủ YouTube trên màn xe, video xếp thành hàng, thanh nút ở đáy"><br>Trang chủ</td>
+    <td align="center"><img src="docs/images/search.webp" width="260" alt="Ô tìm kiếm với gợi ý và bàn phím do app tự vẽ"><br>Tìm kiếm, bàn phím riêng</td>
+    <td align="center"><img src="docs/images/results.webp" width="260" alt="Danh sách video tìm được"><br>Kết quả tìm</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/watch.webp" width="260" alt="Video đang phát với nút dừng, chuyển bài và thanh tiến trình"><br>Xem video</td>
+    <td align="center"><img src="docs/images/next.webp" width="260" alt="Danh sách video tiếp theo, bài đang phát chữ đỏ"><br>Video tiếp theo</td>
+    <td align="center"><img src="docs/images/captions.webp" width="260" alt="Video đang phát có phụ đề"><br>Phụ đề</td>
+  </tr>
+</table>
+
+<sub>Chụp trên đầu xe EK95, bản 0.7. Hình trong video thuộc về các kênh YouTube tương ứng.</sub>
+
 ## Đã làm được
 
 Thử trên iPhone 7 (iOS 15.8.8, cài bằng TrollStore, không jailbreak) với đầu xe EK95 qua CarPlay không dây.
