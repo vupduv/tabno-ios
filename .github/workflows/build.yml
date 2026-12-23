@@ -11,7 +11,18 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - run: brew install xcodegen ldid
+      # Not from Homebrew: on Intel it builds these from source, for many minutes.
+      - name: XcodeGen and ldid
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          gh=https://github.com
+          curl -sSfL --retry 3 -o xcodegen.zip $gh/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          curl -sSfL --retry 3 -o ldid $gh/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_x86_64
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          echo "d15baf446b7908b202210f3d852e8ba794c6fba4d7f83fe55f9db89b2a2ff9f6  ldid" | shasum -a 256 -c -
+          unzip -q xcodegen.zip && chmod +x ldid
+          echo "$PWD" >> "$GITHUB_PATH"
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
       - run: xcodegen generate
       - name: Build
         run: |
