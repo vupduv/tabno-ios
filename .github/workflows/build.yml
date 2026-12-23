@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, probe-draft]
   workflow_dispatch:
 
 jobs:
@@ -14,7 +14,7 @@ jobs:
       matrix:
         variant: [Window, Map]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: brew install xcodegen ldid
       - run: xcodegen generate
       - name: Build
@@ -30,7 +30,7 @@ jobs:
           ldid -SConfig/${{ matrix.variant }}.entitlements "out/Payload/$APP.app/$APP"
           ldid -e "out/Payload/$APP.app/$APP"
           (cd out && zip -qry "$APP.tipa" Payload)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Tabno${{ matrix.variant }}
           path: out/*.tipa
