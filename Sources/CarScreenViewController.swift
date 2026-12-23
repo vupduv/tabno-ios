@@ -189,6 +189,22 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         }
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let zoom = Self.pageZoom(for: view.safeAreaLayoutGuide.layoutFrame.size)
+        if webView.pageZoom != zoom { webView.pageZoom = zoom }
+    }
+
+    /// Smaller pages in low or narrow windows. YouTube wants 320 x 300 CSS px, and from 600 across
+    /// puts two videos side by side. Never under 0.8: titles would be too small to read in a car.
+    /// By the whole window, so the page does not change size when the keyboard opens.
+    private static func pageZoom(for window: CGSize) -> CGFloat {
+        guard window.width > 0, window.height > 0 else { return 1 }
+        var zoom = min(1, window.width / 320, window.height / 300)
+        if window.width >= 540 { zoom = min(zoom, window.width / 620) }
+        return max(0.8, zoom)
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         let size = view.bounds.size, safe = view.safeAreaInsets

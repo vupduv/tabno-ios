@@ -206,8 +206,47 @@
 		subs: function () { go('ytm-pivot-bar-item-renderer .pivot-subs', '/feed/subscriptions'); }
 	};
 
+	// ---------------------------------------------------------------- the car's next and previous buttons
+
+	// YouTube's mobile page answers the car's play, pause and seek, but for every video it says that it has no next or
+	// previous one. It has: its own buttons over the picture. (Not the player's nextVideo(): that leaves a mix or
+	// playlist for a recommendation.)
+	function playerButton(n) {
+		var b = document.querySelectorAll('#player-control-container .player-middle-controls-prev-next-button')[n];
+		return b && !b.disabled && b.getAttribute('aria-disabled') !== 'true' ? b : null;
+	}
+	var TRACK = {
+		nexttrack: function () {
+			var b = playerButton(1);
+			if (b) b.click();
+		},
+		previoustrack: function () {
+			var b = playerButton(0), v = document.querySelector('#movie_player video');
+			if (b) b.click();
+			else if (v) v.currentTime = 0; // the first one: from its beginning
+		}
+	};
+	var session = YT && navigator.mediaSession, setAction = null, watching = false;
+	if (session && session.setActionHandler) {
+		var proto = Object.getPrototypeOf(session);
+		setAction = proto.setActionHandler;
+		// These two are ours alone, whatever YouTube sets them to; the rest is YouTube's.
+		proto.setActionHandler = function (action, handler) {
+			if (!TRACK.hasOwnProperty(action)) return setAction.call(this, action, handler);
+		};
+	}
+	function trackButtons() {
+		var on = location.pathname === '/watch';
+		if (!setAction || on === watching) return;
+		watching = on;
+		Object.keys(TRACK).forEach(function (action) {
+			try { setAction.call(session, action, on ? TRACK[action] : null); } catch (err) { }
+		});
+	}
+
 	// ---------------------------------------------------------------- looks
 
+	var LARGE = '.mweb-landscape-full-size-player.mweb-landscape-full-size-player'; // twice: to outweigh its own rule
 	var css = document.createElement('style');
 	css.textContent =
 		'*,*::before,*::after{-webkit-tap-highlight-color:transparent !important}' + (!YT ? '' :
@@ -220,9 +259,37 @@
 		// Suggestions: three rows above the keyboard, each a tap target over its whole width.
 		'.ytSuggestionComponentMweb{min-height:42px !important;display:flex !important;align-items:center !important}' +
 		'.ytSuggestionComponentMweb .ytSuggestionComponentText{flex:1 1 auto;min-width:0;min-height:42px;display:flex;align-items:center}' +
-		'.ytSuggestionComponentMweb .ytSuggestionComponentText *{font-size:17px !important;line-height:22px !important}');
+		'.ytSuggestionComponentMweb .ytSuggestionComponentText *{font-size:17px !important;line-height:22px !important}' +
+		// The picture on the watch page. On a phone held sideways YouTube takes 96px off the player's height; in the car's
+		// nearly square window that left a third of the picture, between two black bars. As wide as the window instead,
+		// as long as its height leaves room for the top bar (48) and the title. (No !important: Shorts and YouTube's
+		// fullscreen have rules of their own. The second pair is for a layout YouTube tries out on some visitors.)
+		'@media (max-width:930px) and (orientation:landscape){' +
+		'html .player-container .player-size,html ytm-watch .player-size,' +
+		LARGE + ' .player-container .player-size,' + LARGE + ' ytm-watch .player-size' +
+		'{height:auto;padding-bottom:min(56.25%,calc(100vh - 86px))}' +
+		// A mix or playlist's "up next" floats over the bottom of the page, now over the picture and its progress bar:
+		// one line in the room under them.
+		'ytm-playlist-panel-entry-point.entry-point-showing{left:0 !important;right:0 !important;bottom:0 !important;' +
+		'width:auto !important;height:38px !important;border-radius:0 !important;opacity:1 !important}' +
+		'.playlist-entrypoint-background-protection{height:0 !important;background:none !important}' + // its parent
+		'ytm-playlist-panel-entry-point .playlist-panel-subhead{display:none !important}}' +
+		// The home page's filter chips, and the room they leave: not on a low screen (see lowScreen).
+		'html.tabno-low ytm-feed-filter-chip-bar-renderer{display:none !important}' +
+		'html.tabno-low .rich-grid-renderer-header{margin-bottom:0 !important}');
 
 	// ---------------------------------------------------------------- what no event tells
+
+	// The page's height without the keyboard, which only ever makes it lower: the most seen at this width. (The width
+	// changes with the car's window and the app's zoom.)
+	var LOW = 280, widthSeen = 0, tallest = 0;
+	function lowScreen() {
+		if (innerWidth !== widthSeen) tallest = 0;
+		widthSeen = innerWidth;
+		tallest = Math.max(tallest, innerHeight);
+		if (document.documentElement) document.documentElement.classList.toggle('tabno-low', tallest > 0 && tallest < LOW);
+	}
+	if (YT) addEventListener('resize', lowScreen);
 
 	var last = '';
 	function tick() {
@@ -234,6 +301,8 @@
 			target = null;
 			post({ type: 'keyboard', open: false });
 		}
+		trackButtons();
+		if (YT) lowScreen();
 		if (!document.body) return;
 		var known = window.ytcfg && ytcfg.get && ytcfg.get('LOGGED_IN');
 		var state = {
