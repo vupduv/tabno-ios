@@ -64,6 +64,12 @@ final class PhoneViewController: UIViewController, UITextFieldDelegate {
         refreshLog()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // Here and now: once on the road, nobody looks at the phone for these questions.
+        VoiceSearch.askPermission()
+    }
+
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         openTapped()
         return true

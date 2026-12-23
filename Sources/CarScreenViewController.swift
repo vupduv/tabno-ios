@@ -11,6 +11,8 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     private let webArea = UIView()
     private let bar = UIStackView()
     private let keyboard = CarKeyboardView()
+    private let voice = VoiceSearch()
+    private let voicePanel = CarVoicePanel()
     private var webAboveBar: NSLayoutConstraint!
     private var webAboveKeyboard: NSLayoutConstraint!
     private var webToBottom: NSLayoutConstraint!
@@ -59,6 +61,9 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
         buildBar()
         buildKeyboard()
+        voicePanel.translatesAutoresizingMaskIntoConstraints = false
+        voicePanel.addAction(UIAction { [weak self] _ in self?.closeVoice(resume: true) }, for: .touchUpInside)
+        view.addSubview(voicePanel)
 
         let area = view.safeAreaLayoutGuide
         webAboveBar = webArea.bottomAnchor.constraint(equalTo: bar.topAnchor)
@@ -83,6 +88,10 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
             keyboard.heightAnchor.constraint(greaterThanOrEqualToConstant: 144),
             keyboard.heightAnchor.constraint(lessThanOrEqualToConstant: 240),
             keyboardHeight,
+            voicePanel.topAnchor.constraint(equalTo: view.topAnchor),
+            voicePanel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            voicePanel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            voicePanel.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
     }
 
@@ -95,6 +104,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         view.addSubview(bar)
         addBarKey("Quay lại", "chevron.backward") { $0.goBack() }
         homeKey = addBarKey("Trang chủ", "house") { $0.runOnYouTube("home") }
+        addBarKey("Tìm bằng giọng nói", "mic.fill") { $0.startVoice() }
         let search = addBarKey("Tìm kiếm", "magnifyingglass") { $0.runOnYouTube("search") }
         subsKey = addBarKey("Kênh đăng ký", "play.rectangle.on.rectangle") { $0.runOnYouTube("subs") }
         youKey = addBarKey("Bạn", "person.crop.circle") { $0.runOnYouTube("you") }
@@ -124,10 +134,12 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         barTimer?.invalidate()
         bar.isHidden = !keyboard.isHidden
         guard mode == "video", isPlaying else { return }
-        barTimer = Timer.scheduledTimer(withTimeInterval: Self.barStays, repeats: false) { [weak self] _ in
-            guard let self = self, self.mode == "video", self.isPlaying else { return }
-            self.bar.isHidden = true
-        }
+        barTimer = Timer.scheduledTimer(
+            timeInterval: Self.barStays, target: self, selector: #selector(hideBar), userInfo: nil, repeats: false)
+    }
+
+    @objc private func hideBar() {
+        if mode == "video", isPlaying { bar.isHidden = true }
     }
 
     private func layoutWeb() {
@@ -191,6 +203,50 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         keyboard.isHidden = !shown
         showBar()
         layoutWeb()
+    }
+
+    // MARK: Voice
+
+    private func startVoice() {
+        guard !voice.isListening else { return }
+        run("hush") // the microphone would hear the video
+        voice.start { [weak self] event in
+            guard let self = self else { return }
+            switch event {
+            case .listening:
+                self.voicePanel.show("Nói tên bài hát, ca sĩ…")
+            case .heard(let text):
+                self.voicePanel.show(text)
+            case .done(let text):
+                self.voicePanel.show(text)
+                CarLog.add("Tìm bằng giọng nói (\(text.count) ký tự)")
+                self.search(text)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                    self?.closeVoice(resume: false)
+                }
+            case .failed(let reason):
+                self.voicePanel.show(reason, isError: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                    self?.closeVoice(resume: true)
+                }
+            }
+        }
+    }
+
+    /// Late calls, after a new search has begun, do nothing.
+    private func closeVoice(resume: Bool) {
+        guard !voicePanel.isHidden else { return }
+        voicePanel.isHidden = true
+        voice.cancel()
+        if resume { run("unhush") }
+    }
+
+    private func search(_ text: String) {
+        var address = URLComponents(string: "https://m.youtube.com/results")!
+        address.queryItems = [URLQueryItem(name: "search_query", value: text)]
+        // queryItems leaves + alone, which YouTube reads as a space.
+        address.percentEncodedQuery = address.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        if let url = address.url { webView.load(URLRequest(url: url)) }
     }
 
     // MARK: Page script (Web/car.js)

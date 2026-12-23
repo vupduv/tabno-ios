@@ -216,6 +216,7 @@
 		}, 1500);
 	}
 
+	var hushed = null;
 	window.__tabno = {
 		insert: function (text) { edit(String(text)); },
 		backspace: function () { edit(''); },
@@ -228,7 +229,17 @@
 		fit: nextFit,
 		cc: toggleCaptions,
 		quality: nextQuality,
-		list: toggleList
+		list: toggleList,
+		// While the app listens to the driver, and if nothing came of it.
+		hush: function () {
+			var v = mainVideo();
+			hushed = v && !v.paused ? v : null;
+			if (hushed) call(player(), 'pauseVideo');
+		},
+		unhush: function () {
+			if (hushed && hushed === mainVideo()) call(player(), 'playVideo');
+			hushed = null;
+		}
 	};
 
 	// ---------------------------------------------------------------- the car's next and previous buttons
