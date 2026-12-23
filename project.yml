@@ -19,6 +19,8 @@ targets:
     sources:
       - Sources
       - Assets.xcassets
+      - path: Web
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.vupduv.tabno.ios
