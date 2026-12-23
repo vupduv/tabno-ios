@@ -14,14 +14,21 @@ permissions:
 jobs:
   preview:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[preview]')
-    runs-on: macos-15
-    timeout-minutes: 25
+    runs-on: macos-15-intel # the arm64 ones can be out of stock for hours
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
       # Returns at once; the simulators go on booting during the build.
       - name: Start the simulators
         run: python3 ci/preview.py boot
-      - run: brew install xcodegen
+      # Not from Homebrew: on Intel it builds it from source, for many minutes.
+      - name: XcodeGen
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          curl -sSfL --retry 3 -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
       - run: xcodegen generate
       # No signing, so Config/Tabno.entitlements plays no part: ldid adds it to the .tipa only.
       - name: Build for the Simulator
@@ -29,9 +36,9 @@ jobs:
           set -o pipefail
           xcodebuild -project Tabno.xcodeproj -scheme Tabno \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+            -derivedDataPath build ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO build
       - name: Take the pictures
-        timeout-minutes: 15
+        timeout-minutes: 30
         run: python3 ci/preview.py shoot build/Build/Products/Debug-iphonesimulator/Tabno.app
       - name: Join them into one picture
         if: always()
