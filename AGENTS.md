@@ -1,6 +1,6 @@
 # Tabno iOS — hướng dẫn cho agent
 
-Repo nghiên cứu, private, tách riêng khỏi `../tabno` (bản Android Auto). Trả lời bằng tiếng Việt.
+Repo public (từ 2026-12-23, để GitHub build iOS miễn phí): không commit số máy, IP hay thông tin cá nhân. Tách riêng khỏi `../tabno` (bản Android Auto). Trả lời bằng tiếng Việt.
 
 - Đọc `docs/research.md` trước. Có kết quả thử mới thì sửa ngay bảng "Điều chưa biết" trong đó.
 - Đang ở bước nghiên cứu và lên kế hoạch: chưa viết app khi Vũ chưa bảo.
