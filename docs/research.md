@@ -1,12 +1,13 @@
 # Đưa YouTube lên CarPlay: nghiên cứu và kế hoạch
 
-Cập nhật 2026-12-23. Đã cài TrollStore + hai app thử lên iPhone 7 và thử trên đầu xe EK95. Phần web (YouTube thật) chưa kiểm được vì iPhone chưa có mạng khi thử.
+Cập nhật 2026-12-23. Đã cài TrollStore + hai app thử lên iPhone 7 và thử trên đầu xe EK95: cách "cửa sổ" hiện hình, nhận chạm, YouTube phát được. Việc còn lại là làm bản thật và vài điểm cần xử lý (xem dưới).
 
 ## Kết luận
 
 - iPhone 7 (iOS 15.8.8) là máy thử đầu tiên: cài được TrollStore, không cần jailbreak. **Đã làm xong.**
-- **Chốt đi theo cách "cửa sổ"**: trên EK95 nó vừa hiện hình vừa nhận chạm trực tiếp (câu 1, 2). Cách "bản đồ" cũng hiện hình nhưng không nhận chạm trực tiếp, để dự phòng.
-- Còn phải kiểm khi iPhone có mạng: YouTube phát thật, khoá máy còn chạy, độ mượt/âm thanh qua không dây (câu 4–6).
+- **Chốt đi theo cách "cửa sổ"**: trên EK95 nó vừa hiện hình, vừa nhận chạm trực tiếp, vừa phát được video YouTube (câu 1, 2, 4). Cách "bản đồ" cũng hiện hình nhưng không nhận chạm trực tiếp, để dự phòng.
+- App **không bị hệ thống khóa khi xe đang chạy** (thử ở 36 km/h vẫn hiện và chạy) — tiện dùng, nhưng kỷ luật chỉ-xem-khi-đỗ là do người dùng tự giữ.
+- **Việc cần làm cho bản thật:** (1) giữ phát khi khoá máy (câu 5 — mặc định bị dừng, CarTube có cách xử lý); (2) cách nhập tìm kiếm vì CarPlay không hiện bàn phím cho cửa sổ kiểu này (nhập trên điện thoại, nút mic, hoặc tự dựng bàn phím); (3) kiểm âm thanh khi nối loa thật (câu 6).
 - iPhone SE 2 (iOS 18.3.2) làm sau, vì phải jailbreak bằng Dopamine.
 - Không có cách nào dùng chung cho iPhone đời mới chạy iOS mới. Đây là giới hạn lớn nhất khi chia sẻ cho người thân.
 
@@ -53,9 +54,9 @@ Cả hai đều cần quyền (entitlement) mà Apple không cấp cho loại ap
 | 1 | Cách "cửa sổ" có hiện hình trên 15.8.8 không? | App thử, bản cửa sổ | **CÓ** (2026-12-23, EK95): thanh màu + đồng hồ chạy, vùng vẽ 380×344 @2x |
 | 2 | Có nhận chạm trực tiếp không? | Chạm vào hình thử, xem nhật ký | **CÓ**: chạm → chấm cam đúng chỗ; nút trên màn xe cũng bấm được |
 | 3 | Cách "bản đồ" có hiện hình không? | App thử, bản bản đồ | **CÓ**: cũng hiện thanh màu + đồng hồ, vùng vẽ 425×344 @2x |
-| 4 | m.youtube.com có phát được trên WebKit của iOS 15.8 không? | Mở web trong app thử | **WebKit chạy** (tiến trình WebKit.Networking + WebContent sinh ra dưới app); chưa xem được YouTube thật vì iPhone chưa có mạng khi thử |
-| 5 | Khoá màn hình điện thoại thì hình trên xe còn chạy không? CarTube phải xử lý riêng việc này | Khoá máy khi đang phát | Chưa thử — cần iPhone có mạng |
-| 6 | Qua CarPlay không dây có mượt và đúng tiếng không? | Xem một video 10 phút | Chưa thử — cần iPhone có mạng |
+| 4 | m.youtube.com có phát được trên WebKit của iOS 15.8 không? | Mở web trong app thử | **CÓ**: m.youtube.com tải + hiển thị tốt; tab Shorts phát video thật, mượt; cuộn bằng chạm trực tiếp OK |
+| 5 | Khoá màn hình điện thoại thì hình trên xe còn chạy không? CarTube phải xử lý riêng việc này | Khoá máy khi đang phát | **Không** — khoá máy thì video dừng. Cần xử lý riêng để giữ phát (như CarTube làm) |
+| 6 | Qua CarPlay không dây có mượt và đúng tiếng không? | Xem một video 10 phút | Hình **mượt**; âm thanh **chưa kiểm được** vì board chưa nối loa |
 | 7 | Cách nào chạy trên iOS 18.3.2 với Dopamine? | Lặp lại 1–3 trên SE 2 | Chưa — SE 2 làm sau |
 
 ## Kế hoạch
