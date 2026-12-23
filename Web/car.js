@@ -66,11 +66,12 @@
 
 	// The search box's x and the arrow that copies a suggestion into the box: typing goes on.
 	var KEEP = '.ytSearchboxComponentClearButton,.ytSuggestionComponentQueryBuilderButton';
-	var lastTouch = 0, choosing = false, focusedAtTouch = null, closing = 0;
+	var lastTouch = 0, choosing = false, onQuery = false, focusedAtTouch = null, closing = 0;
 	document.addEventListener('touchstart', function (ev) {
 		var t = ev.target;
 		lastTouch = Date.now();
 		choosing = !!t.closest && !!t.closest('.ytSuggestionComponentMweb') && !t.closest(KEEP);
+		onQuery = !!t.closest && !!t.closest('ytm-mobile-topbar-renderer .search-bar-text');
 		focusedAtTouch = document.activeElement;
 		clearTimeout(closing);
 	}, { capture: true, passive: true });
@@ -90,7 +91,13 @@
 	// also after one on a suggestion, on its way to the results: no keyboard for that.
 	document.addEventListener('focusin', function (ev) {
 		var e = ev.target;
-		if (Date.now() - lastTouch < AFTER_TOUCH && !choosing) open(e);
+		if (Date.now() - lastTouch >= AFTER_TOUCH || choosing) return;
+		// As with the app's button: typing starts a new search. YouTube fills its box in a moment.
+		if (onQuery && isSearch(e)) {
+			onQuery = false;
+			setTimeout(function () { if (target === e && e.value) e.select(); }, 150);
+		}
+		open(e);
 	}, true);
 	// A tap on an input that had the focus all along (keyboard put away before): no focusin.
 	document.addEventListener('click', function (ev) {
@@ -101,7 +108,12 @@
 	window.addEventListener('pagehide', close);
 	// The keyboard takes half of the page: keep a form's input in what is left.
 	window.addEventListener('resize', function () {
-		if (target && !isSearch(target) && visible(target)) target.scrollIntoView({ block: 'center' });
+		if (!target || isSearch(target) || !visible(target)) return;
+		// With the button that goes on, where both fit.
+		var next = [].filter.call(document.querySelectorAll('#identifierNext,#passwordNext,button[type=submit]'), visible)[0];
+		var top = target.getBoundingClientRect().top, end = next ? next.getBoundingClientRect().bottom : 0;
+		if (end > top && end - top <= innerHeight) scrollBy(0, (top + end - innerHeight) / 2);
+		else target.scrollIntoView({ block: 'center' });
 	});
 
 	// ---------------------------------------------------------------- keys
@@ -115,6 +127,8 @@
 		e.dispatchEvent(new InputEvent('input', {
 			bubbles: true, data: data || null, inputType: data === '' ? 'deleteContentBackward' : 'insertText'
 		}));
+		// A long text: what was typed last is what must be seen. Not every browser goes along with a caret set by script.
+		if (caret === text.length && e.tagName === 'INPUT') e.scrollLeft = e.scrollWidth;
 	}
 	// Replaces the selection by text; with nothing selected and no text, deletes the character before the caret.
 	function edit(text) {
@@ -318,6 +332,7 @@
 		var changed = root.classList.contains('tabno-video') !== (now === 'video');
 		root.classList.toggle('tabno-video', now === 'video');
 		root.classList.toggle('tabno-list', now === 'list');
+		root.classList.toggle('tabno-results', location.pathname === '/results');
 		var on = now === 'video' && fit !== 0 && fitSuits();
 		root.classList.toggle('tabno-cover', on && fit === 1);
 		root.classList.toggle('tabno-stretch', on && fit === 2);
@@ -533,145 +548,6 @@
 
 	// ---------------------------------------------------------------- looks
 
-// browse:begin
-	// The pages one looks through (home, results, channel, playlist, "Bạn"): videos in rows, picture left, words right,
-	// the same as in the list of what plays next. YouTube builds a row in three ways: ytm-media-item, YtmCompactMediaItem
-	// and yt-lockup-view-model. Whatever these rules miss looks as YouTube made it, and still works.
-	var IN = ':is(ytm-browse,ytm-search) ';
-	var ROW = IN + ':is(ytm-media-item,.YtmCompactMediaItemHost,.ytLockupViewModelHost,ytm-channel-featured-video-renderer>a)';
-	var PICTURE = IN + ':is(.media-item-thumbnail-container,.YtmCompactMediaItemImage,.ytLockupViewModelContentImage)';
-	var FRAME = IN + ':is(.video-thumbnail-container-large,.video-thumbnail-container-compact,.ytLockupViewModelContentImage yt-thumbnail-view-model)';
-	var WORDS = IN + ':is(.media-item-details,.YtmCompactMediaItemMetadata,.ytLockupViewModelMetadata)';
-	var LINK = IN + ':is(.media-item-metadata>a,.YtmCompactMediaItemMetadataContent,.ytLockupMetadataViewModelTitle,ytm-channel-featured-video-renderer>a)';
-	var TITLE = IN + ':is(.media-item-headline,.YtmCompactMediaItemHeadline,.ytLockupMetadataViewModelTitle,.YtmChannelFeaturedVideoRendererTitle)';
-	var BYLINE = IN + ':is(ytm-badge-and-byline-renderer,.YtmCompactMediaItemSubhead,.ytLockupMetadataViewModelMetadata yt-content-metadata-view-model)';
-	var LISTS = ':is(.rich-grid-renderer-contents,ytm-item-section-renderer>lazy-list,ytm-vertical-list-renderer,yt-item-section-renderer>#contents)';
-	// The header of a channel and of a playlist; that of "Bạn" has the account in it and stays.
-	var HEAD = ':is(#page-header-portal-channels,ytm-browse>yt-page-header-renderer) ';
-	var BROWSE =
-		'html{--tabno-w:160px;--tabno-h:90px}' +
-		'@media (max-width:339px){html{--tabno-w:128px;--tabno-h:72px}}' +
-		'html,body,ytm-app,ytm-browse,ytm-search{background:#0f0f0f !important}' +
-		// The top bar: the app's bar has home and search. Unseen rather than gone, search() and voice.js click its buttons;
-		// back while one types a search.
-		'ytm-mobile-topbar-renderer,ytm-header{visibility:hidden !important}' +
-		'ytm-mobile-topbar-renderer .mobile-topbar-header[data-mode="searching"],ytm-mobile-topbar-renderer c3-overlay{visibility:visible !important}' +
-		'ytm-app.sticky-player{padding-top:0 !important}' +
-		// Not for the car: Shorts, ads, menus, invitations into YouTube's own app, cards that repeat what the rows have.
-		IN + ':is(grid-shelf-view-model,ytm-reel-shelf-renderer,ytm-shorts-lockup-view-model,ytm-universal-watch-card-renderer,' +
-		'ytm-horizontal-card-list-renderer,ad-slot-renderer,ytm-ad-slot-renderer,ytm-promoted-video-renderer,ytm-promoted-sparkles-web-renderer,' +
-		'ytm-promoted-sparkles-text-search-renderer,ytm-search-sub-menu-renderer,ytm-channel-sub-menu-renderer,' +
-		'.media-item-menu,.YtmCompactMediaItemMenu,.ytLockupMetadataViewModelMenuButton,.media-channel,.ytLockupMetadataViewModelAvatar,' +
-		'.channel-subscribe-button,.ytCollectionsStackCollectionStack1,.ytCollectionsStackCollectionStack2,.ytBadgeShapeIcon,' +
-		'.ytLockupViewModelHost>yt-touch-feedback-shape,.shelf-subtitle),' +
-		'ytm-mealbar-promo-renderer,ytm-footer{display:none !important}' +
-		// A row. The link of its words lies over all of it: no place in it does nothing or something else.
-		ROW + '{display:flex !important;flex-direction:row !important;align-items:flex-start !important;position:relative !important;' +
-		'width:auto !important;min-width:0 !important;margin:0 !important;padding:8px 12px !important;overflow:hidden !important}' +
-		LINK + '{position:static !important}' +
-		LINK + '::after{content:"";position:absolute;top:0;right:0;bottom:0;left:0;z-index:1}' +
-		LINK + ':active::after{background:rgba(255,255,255,.12)}' +
-		PICTURE + '{display:block !important;flex:0 0 var(--tabno-w) !important;width:var(--tabno-w) !important;margin:0 !important;padding:0 !important}' +
-		FRAME + '{width:var(--tabno-w) !important;height:var(--tabno-h) !important;flex:0 0 var(--tabno-w) !important;margin:0 !important;' +
-		'padding:0 !important;border:0 !important;border-radius:8px !important;overflow:hidden !important;position:relative !important}' +
-		WORDS + '{display:flex !important;flex-direction:row !important;flex:1 1 0 !important;min-width:0 !important;margin:0 0 0 12px !important;padding:0 !important}' +
-		IN + ':is(.media-item-info,.media-item-metadata,.media-item-metadata>a,.YtmCompactMediaItemMetadataContent,yt-lockup-metadata-view-model,' +
-		'.ytLockupMetadataViewModelTextContainer){flex:1 1 0 !important;min-width:0 !important;margin:0 !important;padding:0 !important}' +
-		IN + '.ytLockupMetadataViewModelHeadingReset{margin:0 !important;padding:0 !important}' +
-		TITLE + '{display:-webkit-box !important;-webkit-box-orient:vertical !important;-webkit-line-clamp:2 !important;overflow:hidden !important;' +
-		'max-height:44px !important;margin:0 !important;padding:0 !important;font-size:17px !important;line-height:22px !important;' +
-		'font-weight:600 !important;letter-spacing:0 !important;color:#fff !important}' +
-		// Whose, how often seen, since when: one line, cut where it ends.
-		BYLINE + '{display:block !important;margin:4px 0 0 !important;padding:0 !important;max-height:none !important;overflow:hidden !important;' +
-		'white-space:nowrap !important;text-overflow:ellipsis !important;font-size:14px !important;line-height:18px !important;' +
-		'font-weight:400 !important;color:#aaa !important;opacity:1 !important}' +
-		BYLINE + ' *{display:inline !important;margin:0 !important;padding:0 !important;white-space:nowrap !important;font-size:14px !important;line-height:18px !important;color:#aaa !important;opacity:1 !important}' +
-		IN + ':is(ytm-badge-and-byline-renderer~ytm-badge-and-byline-renderer,.ytLockupMetadataViewModelMetadata c3-icon){display:none !important}' +
-		BYLINE + ' :is(.ytmBadgeAndBylineRendererSeparator,.ytContentMetadataViewModelDelimiter){margin:0 4px !important}' +
-		IN + ':is(.YtmCompactMediaItemByline+.YtmCompactMediaItemByline,.YtmCompactMediaItemByline+.YtmCompactMediaItemStats,' +
-		'.YtmCompactMediaItemStats~.YtmCompactMediaItemStats,.ytLockupMetadataViewModelMetadata .ytContentMetadataViewModelMetadataRow+.ytContentMetadataViewModelMetadataRow)' +
-		'::before{content:" \\2022  " !important;white-space:pre}' +
-		// How long, or how many: on the picture.
-		IN + ':is(.ytBadgeShapeThumbnailBadge,.radioBottomOverlayHost){background:rgba(0,0,0,.8) !important;border-radius:4px !important}' +
-		IN + '.radioBottomOverlayHost{height:20px !important;padding:0 4px !important;margin:0 !important;right:4px !important;bottom:4px !important}' +
-		IN + '.radioBottomOverlayText{margin:0 !important}' +
-		IN + '.radioBottomOverlayC3Icon{display:none !important}' +
-		IN + ':is(.ytBadgeShapeThumbnailBadge .ytBadgeShapeText,.radioBottomOverlayText,.radioBottomOverlayText *){font-size:13px !important;line-height:18px !important;font-weight:600 !important;color:#fff !important}' +
-		IN + '.YtmChannelFeaturedVideoRendererTitle{flex:1 1 0 !important;margin:0 0 0 12px !important}' +
-		// A channel among the results: its round picture in the middle of the frame.
-		IN + '[data-has-subscribe-button=true] .video-thumbnail-img{width:calc(var(--tabno-h) - 10px) !important;height:calc(var(--tabno-h) - 10px) !important}' +
-		// Two across where there is room.
-		IN + ':is(ytm-rich-item-renderer,ytm-video-with-context-renderer,ytm-compact-video-renderer,ytm-compact-playlist-renderer,' +
-		'ytm-compact-radio-renderer,ytm-compact-channel-renderer,ytm-channel-featured-video-renderer,yt-lockup-view-model){display:block !important;width:auto !important;' +
-		'min-width:0 !important;margin:0 !important;padding:0 !important;border:0 !important}' +
-		IN + LISTS + '{display:block !important;margin:0 !important;padding:0 !important}' +
-		IN + 'yt-item-section-renderer>#contents>*{margin:0 !important;padding:0 !important}' +
-		'@media (min-width:700px){' + IN + LISTS + '{display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr)) !important}' +
-		IN + LISTS + '>:is(ytm-rich-section-renderer,ytm-continuation-item-renderer,ytm-shelf-renderer){grid-column:1/-1}}' +
-		// What rows stand in.
-		IN + ':is(ytm-section-list-renderer,ytm-item-section-renderer,yt-item-section-renderer,ytm-shelf-renderer,ytm-rich-section-renderer,' +
-		'.rich-section-content,.tab-content,.ytSectionListRendererContents,yt-section-list-renderer){margin:0 !important;padding:0 !important;border:0 !important}' +
-		IN + '.shelf-header{padding:0 12px !important;margin:0 !important}' +
-		IN + '.shelf-header-endpoint{padding:0 !important;margin:0 !important;min-height:44px;align-items:center !important}' +
-		IN + '.shelf-title{margin:0 !important;font-size:17px !important;line-height:44px !important;font-weight:600 !important;color:#fff !important;' +
-		'display:block !important;max-height:none !important;white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important}' +
-		// Chips: they scroll away with the page.
-		IN + ':is(ytm-rich-grid-renderer>div,.rich-grid-renderer-header){margin:0 !important;padding:0 !important;position:static !important}' +
-		IN + 'ytm-feed-filter-chip-bar-renderer{position:static !important;height:52px !important;background:#0f0f0f !important;transform:none !important}' +
-		IN + '.chip-bar-contents{height:52px !important;padding:4px 12px !important;box-sizing:border-box !important}' +
-		IN + ':is(.more-drawer,ytm-chip-divider-renderer){display:none !important}' +
-		IN + 'ytm-chip-cloud-chip-renderer{height:44px !important;margin:0 8px 0 0 !important;padding:0 !important}' +
-		IN + ':is(.chip-container,.ytChipShapeChip){height:44px !important;box-sizing:border-box !important;margin:0 !important;padding:0 16px !important;border:0 !important;' +
-		'border-radius:10px !important;background:#272727 !important}' +
-		IN + ':is(.selected .chip-container,.ytChipShapeActive){background:#ff453a !important}' +
-		IN + ':is(.chip-container *,.ytChipShapeText){font-size:15px !important;line-height:20px !important;font-weight:600 !important;color:#fff !important}' +
-		IN + 'chip-bar-view-model{height:52px !important;padding:4px 12px !important;box-sizing:border-box !important;margin:0 !important}' +
-		IN + ':is(chip-view-model,chip-shape,.ytChipShapeButtonReset){height:44px !important}' +
-		IN + 'yt-item-section-renderer>#header{display:none !important}' +
-		// A channel's or playlist's name, one line of it, and "play all" where there is that.
-		HEAD + '.ytPageHeaderViewModelHost{padding:0 !important}' +
-		HEAD + '.ytPageHeaderViewModelContent{padding:0 12px !important;margin:0 !important}' +
-		HEAD + '.ytPageHeaderViewModelContent>*{display:flex !important;align-items:center !important;min-height:52px}' +
-		HEAD + ':is(.ytPageHeaderViewModelBackground,.ytPageHeaderViewModelBannerContainer,.ytPageHeaderViewModelHeadlineImage,' +
-		'.ytPageHeaderViewModelContentMetadata,.ytPageHeaderViewModelDescription,.ytPageHeaderViewModelAttribution,' +
-		'yt-flexible-actions-view-model button,.ytFlexibleActionsViewModelActionIconOnlyButton){display:none !important}' +
-		HEAD + ':is(.ytPageHeaderViewModelHeadline,.ytPageHeaderViewModelHeadlineInfo){margin:0 !important;padding:0 !important;min-width:0 !important}' +
-		HEAD + ':is(.ytPageHeaderViewModelHeadline,.ytPageHeaderViewModelHeadline>.ytPageHeaderViewModelHeadlineInfo){flex:1 1 0 !important;width:auto !important}' +
-		HEAD + '.ytPageHeaderViewModelHeadline~.ytPageHeaderViewModelHeadlineInfo{flex:0 0 auto !important;width:auto !important}' +
-		HEAD + 'yt-flexible-actions-view-model,' + HEAD + 'yt-flexible-actions-view-model *{margin:0 !important}' +
-		HEAD + '.ytFlexibleActionsViewModelAction{padding:0 !important}' +
-		HEAD + 'yt-flexible-actions-view-model a{height:44px !important;margin:0 0 0 12px !important;padding:0 16px !important;border-radius:10px !important;' +
-		'background:#ff453a !important;color:#fff !important;font-size:15px !important;font-weight:600 !important}' +
-		HEAD + 'yt-flexible-actions-view-model a c3-icon{margin:0 6px 0 0 !important}' +
-		HEAD + '.ytPageHeaderViewModelTitle{display:block !important;max-width:100% !important;max-height:none !important;margin:0 !important;overflow:hidden !important;' +
-		'white-space:nowrap !important;text-overflow:ellipsis !important}' +
-		HEAD + '.ytPageHeaderViewModelTitle *{font-size:20px !important;line-height:28px !important;font-weight:600 !important;color:#fff !important;white-space:nowrap !important}' +
-		// A channel's tabs.
-		IN + ':is(.single-column-browse-results-tab-bar,.single-column-browse-results-tabs,.tabGroupShapeTabs,yt-tab-shape){height:44px !important;border:0 !important;box-shadow:none !important}' +
-		IN + '.ytTabShapeTab{font-size:15px !important;font-weight:600 !important;color:#aaa !important}' +
-		IN + '.ytTabShapeTabSelected{color:#fff !important}' +
-		IN + ':is(.tabGroupShapeSlider,.ytTabShapeTabBarSelected){background:#ff453a !important}' +
-		// A home page without a watched video yet: the search box and what YouTube says about it.
-		IN + ':is(.search-bar-entry-point-top-image,.search-bar-entry-point-more-drawer-button,.search-bar-entry-point-voice-search-button){display:none !important}' +
-		IN + 'ytm-search-bar-entry-point-view-model{padding:12px !important;margin:0 !important}' +
-		IN + '.search-bar-entry-point-buttons{width:auto !important;margin:0 !important;padding:0 !important;align-self:stretch}' +
-		IN + '.search-bar-entry-point-primary-button{height:44px !important;margin:0 !important;border-radius:10px !important;background:#272727 !important}' +
-		IN + '.search-bar-entry-point-text{font-size:17px !important;color:#aaa !important}' +
-		IN + ':is(.feed-nudge-wrapper,ytm-feed-nudge-renderer,.feed-nudge-content-wrapper){background:none !important;border:0 !important}' +
-		IN + ':is(.feed-nudge-title,.feed-nudge-title *){font-size:20px !important;line-height:26px !important;font-weight:600 !important;color:#fff !important}' +
-		IN + ':is(.feed-nudge-subtitle,.feed-nudge-subtitle *){font-size:14px !important;line-height:18px !important;color:#aaa !important}' +
-		// "Bạn" before the sign-in: what it is for, and the button.
-		IN + ':is(.sign-in-header,.promo-img){display:none !important}' +
-		IN + 'ytm-sign-in-promo-with-background-renderer{display:flex !important;flex-direction:column;align-items:center;justify-content:center;' +
-		'min-height:100vh;box-sizing:border-box;padding:12px !important;background:#0f0f0f !important}' +
-		IN + 'ytm-promo{display:block !important;background:none !important;text-align:center}' +
-		IN + ':is(.promo-title,.promo-title *){font-size:20px !important;line-height:26px !important;font-weight:600 !important;color:#fff !important}' +
-		IN + ':is(.promo-subtitle,.promo-subtitle *){font-size:14px !important;line-height:18px !important;color:#aaa !important}' +
-		IN + '.sign-in-link{margin:8px 0 0 !important}' +
-		IN + '.sign-in-link a{height:48px !important;padding:0 28px !important;border-radius:10px !important;background:#ff453a !important;color:#fff !important}' +
-		IN + '.sign-in-link a *{font-size:17px !important;line-height:22px !important;font-weight:600 !important;color:#fff !important}';
-// browse:end
-
 	var BAR = 56;             // the app's bar over the picture: 44 pt, more in a page that is scaled down
 	var css = document.createElement('style');
 	css.textContent =
@@ -682,10 +558,6 @@
 		// No speech recognition in a web view.
 		'ytm-mobile-topbar-renderer .ytSearchboxComponentVoiceSearchWrapper,' +
 		'ytm-mobile-topbar-renderer .mobile-topbar-header-voice-search-button{display:none !important}' +
-		// Suggestions: three rows above the keyboard, each a tap target over its whole width.
-		'.ytSuggestionComponentMweb{min-height:42px !important;display:flex !important;align-items:center !important}' +
-		'.ytSuggestionComponentMweb .ytSuggestionComponentText{flex:1 1 auto;min-width:0;min-height:42px;display:flex;align-items:center}' +
-		'.ytSuggestionComponentMweb .ytSuggestionComponentText *{font-size:17px !important;line-height:22px !important}' +
 		// The watch page (see mode). YouTube's menus stay usable over the picture.
 		'html.tabno-video,html.tabno-video body{overflow:hidden !important;background:#000 !important}' +
 		'html.tabno-video ytm-app{visibility:hidden !important}' +
@@ -741,8 +613,260 @@
 		'transition:opacity .2s;pointer-events:none;z-index:2147483647}' +
 		// The home page's filter chips, and the room they leave: not on a low screen (see lowScreen).
 		'html.tabno-low ytm-feed-filter-chip-bar-renderer{display:none !important}' +
-		'html.tabno-low .rich-grid-renderer-header{margin-bottom:0 !important}' +
-		BROWSE);
+		'html.tabno-low .rich-grid-renderer-header{margin-bottom:0 !important}') + (YT ? browseLooks() + searchLooks() + dialogLooks() : signInLooks());
+
+	// The pages one looks through (home, results, channel, playlist, "Bạn"): videos in rows, picture left, words right,
+	// the same as in the list of what plays next. YouTube builds a row in three ways: ytm-media-item, YtmCompactMediaItem
+	// and yt-lockup-view-model. Whatever these rules miss looks as YouTube made it, and still works.
+	function browseLooks() {
+		var IN = ':is(ytm-browse,ytm-search) ';
+		var ROW = IN + ':is(ytm-media-item,.YtmCompactMediaItemHost,.ytLockupViewModelHost,ytm-channel-featured-video-renderer>a)';
+		var PICTURE = IN + ':is(.media-item-thumbnail-container,.YtmCompactMediaItemImage,.ytLockupViewModelContentImage)';
+		var FRAME = IN + ':is(.video-thumbnail-container-large,.video-thumbnail-container-compact,.ytLockupViewModelContentImage yt-thumbnail-view-model)';
+		var WORDS = IN + ':is(.media-item-details,.YtmCompactMediaItemMetadata,.ytLockupViewModelMetadata)';
+		var LINK = IN + ':is(.media-item-metadata>a,.YtmCompactMediaItemMetadataContent,.ytLockupMetadataViewModelTitle,ytm-channel-featured-video-renderer>a)';
+		var TITLE = IN + ':is(.media-item-headline,.YtmCompactMediaItemHeadline,.ytLockupMetadataViewModelTitle,.YtmChannelFeaturedVideoRendererTitle)';
+		var BYLINE = IN + ':is(ytm-badge-and-byline-renderer,.YtmCompactMediaItemSubhead,.ytLockupMetadataViewModelMetadata yt-content-metadata-view-model)';
+		var GHOST = IN + '.ytmGhostGridViewModel';
+		var LISTS = ':is(.rich-grid-renderer-contents,.rich-shelf-content,ytm-item-section-renderer>lazy-list,ytm-vertical-list-renderer,ytm-ghost-grid-view-model,yt-item-section-renderer>#contents)';
+		// The header of a channel and of a playlist; that of "Bạn" has the account in it and stays.
+		var HEAD = ':is(#page-header-portal-channels,ytm-browse>yt-page-header-renderer) ';
+		return 'html{--tabno-w:160px;--tabno-h:90px}' +
+			'@media (max-width:339px){html{--tabno-w:128px;--tabno-h:72px}}' +
+			'html,body,ytm-app,ytm-browse,ytm-search{background:#0f0f0f !important}' +
+			// The top bar: the app's bar has home and search. Unseen rather than gone, search() and voice.js click its buttons;
+			// there while one types a search and over the results (see searchLooks).
+			'#header-bar,ytm-header{visibility:hidden !important}' +
+			'#header-bar .mobile-topbar-header[data-mode="searching"],#header-bar .mobile-topbar-header[data-mode="search"]{visibility:visible !important}' +
+			'ytm-app.sticky-player{padding-top:0 !important}' +
+			// Not for the car: Shorts, ads, menus, invitations into YouTube's own app, cards that repeat what the rows have.
+			IN + ':is(grid-shelf-view-model,ytm-reel-shelf-renderer,ytm-shorts-lockup-view-model,' +
+			'ad-slot-renderer,ytm-ad-slot-renderer,ytm-promoted-video-renderer,ytm-promoted-sparkles-web-renderer,' +
+			'ytm-promoted-sparkles-text-search-renderer,ytm-search-sub-menu-renderer,ytm-channel-sub-menu-renderer,' +
+			'.media-item-menu,.YtmCompactMediaItemMenu,.ytLockupMetadataViewModelMenuButton,.media-channel,.ytLockupMetadataViewModelAvatar,' +
+			'.channel-subscribe-button,.ytCollectionsStackCollectionStack1,.ytCollectionsStackCollectionStack2,.ytBadgeShapeIcon,' +
+			'.ytLockupViewModelHost>yt-touch-feedback-shape,.shelf-subtitle),ytm-search ytm-universal-watch-card-renderer,ytm-search ytm-horizontal-card-list-renderer,ytm-footer{display:none !important}' +
+			// A row. The link of its words lies over all of it: no place in it does nothing or something else.
+			ROW + '{display:flex !important;flex-direction:row !important;align-items:flex-start !important;position:relative !important;' +
+			'width:auto !important;min-width:0 !important;max-width:100vw !important;height:calc(var(--tabno-h) + 16px) !important;box-sizing:border-box !important;margin:0 !important;' +
+			'padding:8px 12px !important;overflow:hidden !important}' +
+			LINK + ',' + WORDS + ',' + WORDS + ' :is(div,h3,yt-lockup-metadata-view-model){position:static !important}' +
+			LINK + '::after{content:"";position:absolute;top:0;right:0;bottom:0;left:0;z-index:1}' +
+			LINK + ':active::after{background:rgba(255,255,255,.12)}' +
+			PICTURE + '{display:block !important;flex:0 0 var(--tabno-w) !important;width:var(--tabno-w) !important;margin:0 !important;padding:0 !important}' +
+			FRAME + '{width:var(--tabno-w) !important;height:var(--tabno-h) !important;flex:0 0 var(--tabno-w) !important;margin:0 !important;' +
+			'padding:0 !important;border:0 !important;border-radius:8px !important;overflow:hidden !important;position:relative !important}' +
+			IN + '.stacked{border:0 !important}' +
+			WORDS + '{display:flex !important;flex-direction:row !important;flex:1 1 0 !important;min-width:0 !important;margin:0 0 0 12px !important;padding:0 !important}' +
+			IN + ':is(.media-item-info,.media-item-metadata,.media-item-metadata>a,.YtmCompactMediaItemMetadataContent,yt-lockup-metadata-view-model,' +
+			'.ytLockupMetadataViewModelTextContainer){flex:1 1 0 !important;min-width:0 !important;margin:0 !important;padding:0 !important}' +
+			IN + '.ytLockupMetadataViewModelHeadingReset{margin:0 !important;padding:0 !important}' +
+			TITLE + '{display:-webkit-box !important;-webkit-box-orient:vertical !important;-webkit-line-clamp:2 !important;overflow:hidden !important;' +
+			'max-height:44px !important;margin:0 !important;padding:0 !important;font-size:17px !important;line-height:22px !important;' +
+			'font-weight:600 !important;letter-spacing:0 !important;color:#fff !important}' +
+			// Whose, how often seen, since when: one line, cut where it ends.
+			BYLINE + '{display:block !important;margin:4px 0 0 !important;padding:0 !important;max-height:none !important;overflow:hidden !important;' +
+			'white-space:nowrap !important;text-overflow:ellipsis !important;font-size:14px !important;line-height:18px !important;' +
+			'font-weight:400 !important;color:#aaa !important;opacity:1 !important}' +
+			BYLINE + ' *{display:inline !important;margin:0 !important;padding:0 !important;white-space:nowrap !important;font-size:14px !important;line-height:18px !important;color:#aaa !important;opacity:1 !important}' +
+			IN + 'ytm-badge-and-byline-renderer~ytm-badge-and-byline-renderer{display:none !important}' +
+			BYLINE + ' :is(c3-icon,svg,.ytContentMetadataViewModelMetadataRowWrapBadges,.ytContentMetadataViewModelBadge){display:none !important}' +
+			BYLINE + ' :is(.ytmBadgeAndBylineRendererSeparator,.ytContentMetadataViewModelDelimiter){margin:0 4px !important}' +
+			IN + ':is(.YtmCompactMediaItemByline+.YtmCompactMediaItemByline,.YtmCompactMediaItemByline+.YtmCompactMediaItemStats,' +
+			'.YtmCompactMediaItemStats~.YtmCompactMediaItemStats,.ytLockupMetadataViewModelMetadata .ytContentMetadataViewModelMetadataRow+.ytContentMetadataViewModelMetadataRow)' +
+			'::before{content:" \\2022  " !important;white-space:pre}' +
+			// How long, or how many: on the picture.
+			IN + ':is(.ytBadgeShapeThumbnailBadge,.radioBottomOverlayHost){background:rgba(0,0,0,.8) !important;border-radius:4px !important}' +
+			IN + '.radioBottomOverlayHost{height:20px !important;padding:0 4px !important;margin:0 !important;right:4px !important;bottom:4px !important}' +
+			IN + '.radioBottomOverlayText{margin:0 !important}' +
+			IN + '.radioBottomOverlayC3Icon{display:none !important}' +
+			IN + ':is(.ytBadgeShapeThumbnailBadge .ytBadgeShapeText,.radioBottomOverlayText,.radioBottomOverlayText *){font-size:13px !important;line-height:18px !important;font-weight:600 !important;color:#fff !important}' +
+			IN + '.YtmChannelFeaturedVideoRendererTitle{flex:1 1 0 !important;margin:0 0 0 12px !important}' +
+			// Rows stay still: YouTube plays a muted bit of the one in the middle. Hidden, it does not even load it.
+			IN + 'ytm-video-preview{display:none !important}' +
+			// A channel among the results: its round picture in the middle of the frame.
+			IN + '[data-has-subscribe-button=true] .video-thumbnail-img{width:calc(var(--tabno-h) - 10px) !important;height:calc(var(--tabno-h) - 10px) !important}' +
+			// Two across where there is room.
+			IN + ':is(ytm-rich-item-renderer,ytm-video-with-context-renderer,ytm-compact-video-renderer,ytm-compact-playlist-renderer,' +
+			'ytm-compact-radio-renderer,ytm-compact-channel-renderer,ytm-channel-featured-video-renderer,yt-lockup-view-model){display:block !important;width:auto !important;' +
+			'min-width:0 !important;margin:0 !important;padding:0 !important;border:0 !important}' +
+			IN + LISTS + '{display:block !important;margin:0 !important;padding:0 !important;overflow:visible !important}' +
+			IN + 'yt-item-section-renderer>#contents>*{margin:0 !important;padding:0 !important}' +
+			'@media (min-width:700px){' + IN + LISTS + '{display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr)) !important}' +
+			IN + LISTS + '>:is(ytm-ghost-grid-view-model,ytm-rich-section-renderer,ytm-continuation-item-renderer,ytm-shelf-renderer,.spinner){grid-column:1/-1;justify-self:stretch}' +
+			IN + LISTS + '>.spinner{justify-self:center}}' +
+			// YouTube's grey rows while it loads, where the real ones will be.
+			GHOST + 'GhostCardLayout{display:flex !important;margin:0 !important;padding:8px 12px !important}' +
+			GHOST + 'Thumbnail{flex:0 0 var(--tabno-w) !important;width:var(--tabno-w) !important;height:var(--tabno-h) !important;padding:0 !important;border-radius:8px !important}' +
+			GHOST + 'Details{flex:1 1 0 !important;min-width:0 !important;margin:0 0 0 12px !important;padding:0 !important}' +
+			GHOST + 'DetailsTextShell{margin:0 !important}' +
+			GHOST + 'ChannelAvatar{display:none !important}' +
+			GHOST + 'GhostColor{background:#272727 !important}' +
+			// What rows stand in.
+			IN + ':is(ytm-section-list-renderer,ytm-item-section-renderer,yt-item-section-renderer,ytm-shelf-renderer,ytm-rich-section-renderer,' +
+			'.rich-section-content,.tab-content,.ytSectionListRendererContents,yt-section-list-renderer){margin:0 !important;padding:0 !important;border:0 !important}' +
+			IN + '.shelf-header{padding:0 12px !important;margin:0 !important}' +
+			IN + '.shelf-header-endpoint{padding:0 !important;margin:0 !important;min-height:44px;align-items:center !important}' +
+			IN + '.shelf-title{margin:0 !important;font-size:17px !important;line-height:44px !important;font-weight:600 !important;color:#fff !important;' +
+			'display:block !important;max-height:none !important;white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important}' +
+			IN + '.rich-shelf-header{height:44px !important;margin:0 !important;padding:0 12px !important;align-items:center !important}' +
+			IN + ':is(.rich-shelf-title,.rich-shelf-title *){margin:0 !important;padding:0 !important;font-size:17px !important;line-height:22px !important;font-weight:600 !important;color:#fff !important}' +
+			// Chips: they scroll away with the page.
+			IN + ':is(ytm-rich-grid-renderer>div:not(.spinner),.rich-grid-renderer-header){margin:0 !important;padding:0 !important;position:static !important}' +
+			IN + 'ytm-feed-filter-chip-bar-renderer{position:static !important;height:52px !important;background:#0f0f0f !important;transform:none !important}' +
+			IN + '.chip-bar-contents{height:52px !important;padding:4px 12px !important;box-sizing:border-box !important}' +
+			IN + ':is(.more-drawer,ytm-chip-divider-renderer){display:none !important}' +
+			IN + 'ytm-chip-cloud-chip-renderer{height:44px !important;margin:0 8px 0 0 !important;padding:0 !important}' +
+			IN + ':is(.chip-container,.ytChipShapeChip){height:44px !important;box-sizing:border-box !important;margin:0 !important;padding:0 16px !important;border:0 !important;' +
+			'border-radius:10px !important;background:#272727 !important}' +
+			IN + ':is(.selected .chip-container,.ytChipShapeActive){background:#ff453a !important}' +
+			IN + ':is(.chip-container *,.ytChipShapeText){font-size:15px !important;line-height:20px !important;font-weight:600 !important;color:#fff !important}' +
+			IN + 'chip-bar-view-model{height:52px !important;padding:4px 12px !important;box-sizing:border-box !important;margin:0 !important}' +
+			IN + ':is(chip-view-model,chip-shape,.ytChipShapeButtonReset){height:44px !important}' +
+			IN + 'yt-item-section-renderer>#header{display:none !important}' +
+			// A channel's or playlist's name, one line of it, and "play all" where there is that.
+			HEAD + '.ytPageHeaderViewModelHost{padding:0 !important}' +
+			HEAD + '.ytPageHeaderViewModelContent{padding:0 12px !important;margin:0 !important}' +
+			HEAD + '.ytPageHeaderViewModelContent>*{display:flex !important;align-items:center !important;min-height:52px}' +
+			HEAD + ':is(.ytPageHeaderViewModelBackground,.ytPageHeaderViewModelBannerContainer,.ytPageHeaderViewModelHeadlineImage,' +
+			'.ytPageHeaderViewModelContentMetadata,.ytPageHeaderViewModelDescription,.ytPageHeaderViewModelAttribution,' +
+			'yt-flexible-actions-view-model button,.ytFlexibleActionsViewModelActionIconOnlyButton){display:none !important}' +
+			HEAD + ':is(.ytPageHeaderViewModelHeadline,.ytPageHeaderViewModelHeadlineInfo){margin:0 !important;padding:0 !important;min-width:0 !important}' +
+			HEAD + ':is(.ytPageHeaderViewModelHeadline,.ytPageHeaderViewModelHeadline>.ytPageHeaderViewModelHeadlineInfo){display:block !important;flex:1 1 0 !important;width:auto !important}' +
+			HEAD + '.ytPageHeaderViewModelHeadline~.ytPageHeaderViewModelHeadlineInfo{flex:0 0 auto !important;width:auto !important}' +
+			HEAD + 'yt-flexible-actions-view-model,' + HEAD + 'yt-flexible-actions-view-model *{margin:0 !important}' +
+			HEAD + '.ytFlexibleActionsViewModelAction{padding:0 !important}' +
+			HEAD + 'yt-flexible-actions-view-model a{height:44px !important;margin:0 0 0 12px !important;padding:0 16px !important;border-radius:10px !important;' +
+			'background:#ff453a !important;color:#fff !important;font-size:15px !important;font-weight:600 !important}' +
+			HEAD + 'yt-flexible-actions-view-model a c3-icon{margin:0 6px 0 0 !important}' +
+			HEAD + '.ytPageHeaderViewModelTitle{display:block !important;max-width:100% !important;max-height:none !important;margin:0 !important;overflow:hidden !important;' +
+			'white-space:nowrap !important;text-overflow:ellipsis !important}' +
+			HEAD + '.ytPageHeaderViewModelTitle *{font-size:20px !important;line-height:28px !important;font-weight:600 !important;color:#fff !important;white-space:nowrap !important}' +
+			// A channel's tabs.
+			IN + ':is(.single-column-browse-results-tab-bar,.single-column-browse-results-tabs,.tabGroupShapeTabs,yt-tab-shape){height:44px !important;border:0 !important;box-shadow:none !important}' +
+			IN + '.ytTabShapeTab{font-size:15px !important;font-weight:600 !important;color:#aaa !important}' +
+			IN + '.ytTabShapeTabSelected{color:#fff !important}' +
+			IN + ':is(.tabGroupShapeSlider,.ytTabShapeTabBarSelected){background:#ff453a !important}' +
+			// A home page without a watched video yet: the search box and what YouTube says about it.
+			IN + ':is(.search-bar-entry-point-top-image,.search-bar-entry-point-more-drawer-button,.search-bar-entry-point-voice-search-button){display:none !important}' +
+			IN + 'ytm-search-bar-entry-point-view-model{padding:12px !important;margin:0 !important}' +
+			IN + '.search-bar-entry-point-buttons{width:auto !important;margin:0 !important;padding:0 !important;align-self:stretch}' +
+			IN + '.search-bar-entry-point-primary-button{height:44px !important;margin:0 !important;border-radius:10px !important;background:#272727 !important}' +
+			IN + '.search-bar-entry-point-text{font-size:17px !important;color:#aaa !important}' +
+			IN + ':is(.feed-nudge-wrapper,ytm-feed-nudge-renderer,.feed-nudge-content-wrapper){background:none !important;border:0 !important}' +
+			IN + ':is(.feed-nudge-title,.feed-nudge-title *){font-size:20px !important;line-height:26px !important;font-weight:600 !important;color:#fff !important}' +
+			IN + ':is(.feed-nudge-subtitle,.feed-nudge-subtitle *){font-size:14px !important;line-height:18px !important;color:#aaa !important}' +
+			// "Bạn" before the sign-in: what it is for, and the button.
+			IN + ':is(.sign-in-header,.promo-img){display:none !important}' +
+			IN + 'ytm-sign-in-promo-with-background-renderer{display:flex !important;flex-direction:column;align-items:center;justify-content:center;' +
+			'min-height:100vh;box-sizing:border-box;padding:12px !important;background:#0f0f0f !important}' +
+			IN + 'ytm-promo{display:block !important;background:none !important;text-align:center}' +
+			IN + ':is(.promo-title,.promo-title *){font-size:20px !important;line-height:26px !important;font-weight:600 !important;color:#fff !important}' +
+			IN + ':is(.promo-subtitle,.promo-subtitle *){font-size:14px !important;line-height:18px !important;color:#aaa !important}' +
+			IN + '.sign-in-link{margin:8px 0 0 !important}' +
+			IN + '.sign-in-link a{height:48px !important;padding:0 28px !important;border-radius:10px !important;background:#ff453a !important;color:#fff !important}' +
+			IN + '.sign-in-link a *{font-size:17px !important;line-height:22px !important;font-weight:600 !important;color:#fff !important}';
+	}
+
+	// Search mode: a page of its own over YouTube's, which YouTube only does by half. Its header slides away on a scrolled
+	// page (.out) and took the box along, so the inner part is pinned, not the header. The box, and rows under it.
+	function searchLooks() {
+		var MODE = '#header-bar .mobile-topbar-header[data-mode="searching"]', ROW = MODE + ' .ytSuggestionComponentMweb';
+		var RESULTS = '#header-bar .mobile-topbar-header[data-mode="search"]';
+		return MODE + '{position:fixed !important;top:0 !important;right:0 !important;bottom:0 !important;left:0 !important;display:block !important;' +
+			'visibility:visible !important;height:auto !important;padding:0 !important;background:#0f0f0f !important;pointer-events:auto !important}' +
+			MODE + ' .mobile-topbar-back-arrow{position:absolute !important;top:4px !important;left:0 !important;width:52px !important;height:44px !important;' +
+			'display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important;color:#fff !important}' +
+			MODE + ' yt-searchbox{position:absolute !important;top:4px !important;left:52px !important;right:12px !important;width:auto !important;' +
+			'height:44px !important;margin:0 !important;padding:0 !important}' +
+			MODE + ' .ytSearchboxComponentInputWrapper{width:100% !important;height:44px !important}' +
+			MODE + ' .ytSearchboxComponentInputBox{flex:1 1 auto !important;min-width:0 !important;height:44px !important;box-sizing:border-box !important;' +
+			'padding:0 0 0 12px !important;border:0 !important;border-radius:10px !important;background:#272727 !important}' +
+			MODE + ' .ytSearchboxComponentSearchForm{flex:1 1 auto !important;min-width:0 !important}' +
+			MODE + ' .ytSearchboxComponentInput{height:44px !important;font-size:17px !important;line-height:22px !important;color:#fff !important;' +
+			'caret-color:#ff453a;text-overflow:clip !important}' +
+			MODE + ' .ytSearchboxComponentInput::placeholder{color:#aaa !important}' +
+			MODE + ' .ytSearchboxComponentInput::selection{background:#ff453a !important;color:#fff !important}' +
+			// The keyboard has that key.
+			MODE + ' .ytSearchboxComponentSearchButton{display:none !important}' +
+			MODE + ' .ytSearchboxComponentClearButton{width:44px !important;height:44px !important;padding:0 !important;color:#aaa !important}' +
+			MODE + ' .ytSearchboxComponentClearButtonIcon{width:20px !important;height:20px !important;color:#aaa !important}' +
+			MODE + ' .ytSearchboxComponentSuggestionsContainer{position:fixed !important;top:52px !important;right:0 !important;bottom:0 !important;' +
+			'left:0 !important;width:auto !important;max-height:none !important;margin:0 !important;padding:0 !important;overflow-x:hidden !important;' +
+			'overflow-y:auto !important;background:#0f0f0f !important}' +
+			// The text in line with what is typed above it.
+			ROW + '{display:flex !important;align-items:center !important;height:44px !important;min-height:44px !important;box-sizing:border-box !important;' +
+			'padding:0 12px 0 52px !important;border:0 !important;background:none !important;color:#fff !important}' +
+			ROW + ':active{background:#3f3f3f !important}' +
+			ROW + ' .ytSuggestionComponentText{flex:1 1 auto !important;min-width:0 !important;height:44px !important;padding:0 0 0 12px !important;' +
+			'display:flex !important;align-items:center !important}' +
+			ROW + ' .ytSuggestionComponentLeftContainer{flex:1 1 auto !important;min-width:0 !important;overflow:hidden !important}' +
+			ROW + ' .ytSuggestionComponentLeftContainer>span{display:block !important;overflow:hidden !important;white-space:nowrap !important;' +
+			'text-overflow:ellipsis !important}' +
+			ROW + ' .ytSuggestionComponentText *{font-size:17px !important;line-height:22px !important;color:#fff !important}' +
+			ROW + ' .ytSuggestionComponentBold{font-weight:600 !important}' +
+			ROW + ' .ytSuggestionComponentQueryBuilderButton{width:44px !important;height:44px !important;padding:0 !important;justify-content:center !important;' +
+			'background:none !important;color:#aaa !important}' +
+			ROW + ' .ytSuggestionComponentQueryBuilderButtonIcon{padding:0 !important;color:#aaa !important}' +
+			// Removing an old search, pictures: nothing for the road.
+			ROW + ' .ytSuggestionComponentRemoveLink,' + ROW + ' .ytSuggestionComponentThumbnailContainer{display:none !important}' +
+			// The results page: only what was searched for (after a voice search: what was understood), at the top of the page
+			// and gone with it. A tap searches anew.
+			'html.tabno-results #header-bar{position:absolute !important;top:0 !important;height:56px !important;background:#0f0f0f !important}' +
+			'html.tabno-results ytm-app{padding-top:56px !important}' +
+			RESULTS + '{display:block !important;height:56px !important;padding:6px 12px !important;box-sizing:border-box !important;background:#0f0f0f !important}' +
+			RESULTS + ' ytm-home-logo,' + RESULTS + ' .mobile-topbar-header-content>:not(.search-bar),' +
+			RESULTS + ' .search-filter-icon{display:none !important}' +
+			RESULTS + ' .mobile-topbar-header-content{display:block !important;width:auto !important;height:44px !important;margin:0 !important;padding:0 !important}' +
+			RESULTS + ' .search-bar{display:block !important;width:auto !important;height:44px !important;margin:0 !important;padding:0 !important;' +
+			'border-radius:10px !important;background:#272727 !important}' +
+			RESULTS + ' .search-bar-text{display:flex !important;align-items:center !important;width:100% !important;height:44px !important;margin:0 !important;padding:0 12px !important;' +
+			'transform:none !important;font-size:17px !important;line-height:22px !important;color:#fff !important;text-align:left !important;white-space:nowrap !important;' +
+			'overflow:hidden !important;text-overflow:ellipsis !important}' +
+			RESULTS + ' .search-bar:active{background:#3f3f3f !important}' +
+			// "Did you mean": a row for a finger.
+			'.YtmSearchQueryCorrectionHost,.YtmSearchQueryCorrectionHost *{font-size:17px !important;line-height:22px !important;color:#aaa !important}' +
+			'.YtmSearchQueryCorrectionHost a,.YtmSearchQueryCorrectionHost a *{color:#fff !important;font-style:normal !important;font-weight:600 !important}' +
+			'.YtmSearchQueryCorrectionHost a{display:inline-block !important;padding:11px 0 !important}';
+	}
+
+	// YouTube's menus, dialogs and messages. All fit a low window, scroll inside, and leave some of the page free: a
+	// touch there closes them.
+	function dialogLooks() {
+		var SHEET = '.ytSpecBottomSheetLayoutContainer';
+		return SHEET + '{display:flex !important;flex-direction:column !important;max-height:calc(100vh - 56px) !important;margin-bottom:8px !important;' +
+			'border-radius:10px !important;background:#272727 !important;box-shadow:none !important}' +
+			SHEET + ' .ytSpecBottomSheetLayoutHeaderWrapper{border:0 !important}' +
+			SHEET + ' .ytSpecBottomSheetLayoutContentWrapper{flex:0 1 auto !important;min-height:0 !important;overflow-y:auto !important}' +
+			SHEET + ' .ytSpecBottomSheetLayoutSubtitle{font-size:14px !important;line-height:18px !important;color:#aaa !important}' +
+			'ytm-menu-item .menu-item-button{min-height:44px !important;font-size:17px !important;line-height:22px !important;color:#fff !important}' +
+			'ytm-menu-item .menu-item-button:hover{background:none !important}' +
+			'ytm-menu-item .menu-item-button:active{background:#3f3f3f !important}' +
+			'.dialog-container .dialog,.eom-dialog-container .dialog{max-height:calc(100vh - 16px) !important;max-width:calc(100vw - 24px) !important;overflow-y:auto !important;' +
+			'box-sizing:border-box !important;border-radius:10px !important;box-shadow:none !important}' +
+			'.ytSpecDialogLayoutHost{max-width:calc(100vw - 24px) !important;max-height:calc(100vh - 16px) !important;background:#272727 !important}' +
+			'.ytSpecDialogLayoutContainer{padding-bottom:12px !important}' +
+			'.ytSpecDialogLayoutDialogHeaderContainer{padding:12px 16px 8px !important}' +
+			'.ytSpecDialogLayoutContentInner{padding:0 16px !important}' +
+			'.ytSpecDialogLayoutFooterContainer{padding:12px 16px 0 !important}' +
+			'.dialog-buttons button,.ytSpecDialogLayoutButton button{min-height:44px !important;font-size:17px !important}' +
+			// Above the header; over the picture: above it, and above the app's bar.
+			'.dialog-container,.eom-dialog-container,html.tabno-video bottom-sheet-container{z-index:20 !important}' +
+			'html.tabno-video .dialog-container,html.tabno-video .eom-dialog-container{visibility:visible !important}' +
+			'html.tabno-video ' + SHEET + '{margin-bottom:' + (BAR + 8) + 'px !important;max-height:calc(100vh - ' + (BAR + 56) + 'px) !important}' +
+			// Messages: at the page's lower edge, where YouTube's hidden tab bar was.
+			'.ytSnackbarContainerSnackbarContainer{bottom:8px !important}' +
+			// "Better in the app", Premium.
+			'ytm-mealbar-promo-renderer,ytm-app-promo-renderer{display:none !important}';
+	}
+
+	// Google's sign-in: the input and its button in one look, also above the keyboard. By ids; the classes are Google's
+	// of the day (logo, a "scroll down" button over the form, "forgot your email?") and only cost some room when they change.
+	function signInLooks() {
+		return '@media (max-height:420px){#headingText{font-size:22px !important;line-height:28px !important;margin-top:0 !important}' +
+			'#headingSubtext,.Wf6lSd,.r7fnGb{display:none !important}}' +
+			'@media (max-height:240px){#identifierNext,#passwordNext{margin-bottom:0 !important}.dMNVAe{display:none !important}}';
+	}
 
 	// ---------------------------------------------------------------- what no event tells
 
