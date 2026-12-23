@@ -21,22 +21,25 @@ from pathlib import Path
 BUNDLE = "com.vupduv.tabno.ios"
 # Points left to the app: the test car first, then the sizes of docs/carplay-sizes.md.
 SIZES = ["380x344", "329x228", "355x240", "595x240", "255x400", "595x360", "355x195"]
-SIMULATORS = 2  # the runner has 3 cores and 7 GB
+# What to show, with the app's launch arguments for it.
+SCENES = {"home": [], "video": ["-carVideo", "aqz-KE-bpKQ"], "keyboard": ["-carKeyboard", "YES"]}
+SIMULATORS = 2  # the runner has 4 cores and 14 GB
 OUT = Path("preview")
 DEVICES = Path("build-preview-devices.json")
 
-BOOT_WAIT = 300  # seconds
-PAGE_WAIT = 45  # for the page to finish loading
-KEYBOARD_WAIT = 15  # after that, for the keyboard
-SETTLE = 6  # YouTube draws its content after the page has loaded
+BOOT_WAIT = 600  # seconds; slow on Intel, and the build runs at the same time
+PAGE_WAIT = 90  # for the page to finish loading
+SCENE_WAIT = 30  # after that, for the keyboard or the video
+SETTLE = 10  # YouTube draws its content after the page has loaded
+BUDGET = 22 * 60  # no new picture after this: the step ends at 30 minutes, and what there is must be kept
 
 # Lines of the app's log (CarLog prints them).
 PAGE_DONE = re.compile(r"Web tải xong|Web lỗi|Web không mở được")
-KEYBOARD_OPEN = re.compile(r"Mở bàn phím")
+SCENE_OPEN = {"keyboard": re.compile(r"Mở bàn phím"), "video": re.compile(r"Trang: video")}
 SHOWN_SIZE = re.compile(r"Màn xe đã hiện: (\d+x\d+)")
 
 
-def simctl(*args, timeout=120, check=True):
+def simctl(*args, timeout=300, check=True):
     done = subprocess.run(
         ["xcrun", "simctl", *args], capture_output=True, text=True, timeout=timeout)
     if check and done.returncode:
@@ -117,20 +120,18 @@ class App:
         self.file.close()
 
 
-def shoot_one(udid, size, keyboard):
+def shoot_one(udid, size, scene):
     """Take one picture. Returns the problems, and notes that are no failure."""
-    name = size + ("-keyboard" if keyboard else "")
-    args = ["-carPreview", size, "-AppleLanguages", "(vi)", "-AppleLocale", "vi_VN"]
-    if keyboard:
-        args += ["-carKeyboard", "YES"]
+    name = f"{size}-{scene}"
+    args = ["-carPreview", size, "-AppleLanguages", "(vi)", "-AppleLocale", "vi_VN", *SCENES[scene]]
     problems, notes = [], []
     began = time.monotonic()
     app = App(udid, args, OUT / "logs" / f"{name}.txt")
     try:
         if not app.wait_for(PAGE_DONE, PAGE_WAIT):
             notes.append(f"trang chưa báo tải xong sau {PAGE_WAIT} giây")
-        if keyboard and not app.wait_for(KEYBOARD_OPEN, KEYBOARD_WAIT):
-            notes.append("không thấy bàn phím mở")
+        if scene in SCENE_OPEN and not app.wait_for(SCENE_OPEN[scene], SCENE_WAIT):
+            notes.append(f"không thấy {scene} mở")
         time.sleep(SETTLE)
         if not app.alive():
             problems.append("app đã thoát")
@@ -153,10 +154,11 @@ def shoot(app_path):
     (OUT / "logs").mkdir(parents=True, exist_ok=True)
     udids = json.loads(DEVICES.read_text())
     jobs = queue.Queue()
-    # All the plain pictures first: if time runs out, every size has one.
-    for keyboard in (False, True):
-        for size in SIZES:
-            jobs.put((size, keyboard))
+    # The test car first, then scene by scene: if time runs out, what matters most is there.
+    wanted = [(SIZES[0], scene) for scene in SCENES]
+    wanted += [(size, scene) for scene in SCENES for size in SIZES[1:]]
+    for job in wanted:
+        jobs.put(job)
     results, failures = [], []
 
     def work(udid):
@@ -167,12 +169,12 @@ def shoot(app_path):
         except (RuntimeError, subprocess.TimeoutExpired) as error:
             failures.append(f"simulator {udid}: {error}")
             return
-        while True:
+        while time.time() - began < BUDGET:
             try:
-                size, keyboard = jobs.get_nowait()
+                size, scene = jobs.get_nowait()
             except queue.Empty:
                 return
-            results.append(shoot_one(udid, size, keyboard))
+            results.append(shoot_one(udid, size, scene))
 
     began = time.time()
     workers = [threading.Thread(target=work, args=(udid,)) for udid in udids]
@@ -186,7 +188,7 @@ def shoot(app_path):
             shutil.copy(report, OUT / "logs")
             failures.append(f"báo cáo crash: {report.name}")
     failures += [f"{name}: {'; '.join(problems)}" for name, problems, _ in results if problems]
-    missing = len(SIZES) * 2 - len(results)
+    missing = len(wanted) - len(results)
     if missing:
         failures.append(f"thiếu {missing} ảnh")
     for name, _, notes in sorted(results):
@@ -201,10 +203,10 @@ def sheet():
     from PIL import Image
 
     cell = (330, 720)
-    image = Image.new("RGB", (cell[0] * len(SIZES), cell[1] * 2), "#803030")
-    for row, suffix in enumerate(["", "-keyboard"]):
+    image = Image.new("RGB", (cell[0] * len(SIZES), cell[1] * len(SCENES)), "#803030")
+    for row, scene in enumerate(SCENES):
         for column, size in enumerate(SIZES):
-            path = OUT / f"{size}{suffix}.png"
+            path = OUT / f"{size}-{scene}.png"
             if not path.exists():
                 continue
             shot = Image.open(path).convert("RGB")

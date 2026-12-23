@@ -9,7 +9,11 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     private var webView: WKWebView!
     /// The web view's place on the screen; the web view itself can be laid out larger and scaled.
     private let webArea = UIView()
+    /// In the web view's place while there is no page.
+    private let status = CarStatusPanel()
     private let bar = UIStackView()
+    /// Behind the bar, to the window's edges: the bar itself stays inside the safe area.
+    private let barPlate = UIView()
     private let keyboard = CarKeyboardView()
     private let voice = VoiceSearch()
     private let voicePanel = CarVoicePanel()
@@ -27,7 +31,10 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     /// Keys for looking around YouTube, and those for the video being watched.
     private var browseKeys: [CarKey] = []
     private var videoKeys: [CarKey] = []
-    private var loadedURL: URL?
+    /// The page last asked for, to try again.
+    private var wantedURL = CarHub.home
+    /// The web view has a page to show, if only the last one.
+    private var hasPage = false
 
     /// What the page shows, as Web/car.js tells: "video", "list" (what to play next) or "" for the rest.
     private var mode = ""
@@ -39,10 +46,13 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
     /// For the preview's screenshots.
     var opensKeyboardWhenLoaded = false
+    var keepsBar = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .black
+        // Also what the page is told: YouTube comes in its dark colors, and nothing flashes white
+        // before it does, whatever the car's day mode says.
+        overrideUserInterfaceStyle = .dark
 
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
@@ -52,7 +62,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.isOpaque = false
-        webView.backgroundColor = .black
+        webView.underPageBackgroundColor = CarLook.page
         webView.scrollView.showsVerticalScrollIndicator = false
         webView.scrollView.showsHorizontalScrollIndicator = false
         webView.allowsBackForwardNavigationGestures = true
@@ -65,6 +75,12 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         touch.delegate = self
         webArea.addGestureRecognizer(touch)
         view.addSubview(webArea)
+        status.onRetry = { [weak self] in
+            CarLog.add("Nút Thử lại")
+            self?.reload()
+        }
+        status.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(status)
 
         buildBar()
         buildKeyboard()
@@ -73,7 +89,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         view.addSubview(voicePanel)
 
         let area = view.safeAreaLayoutGuide
-        webAboveBar = webArea.bottomAnchor.constraint(equalTo: bar.topAnchor)
+        webAboveBar = webArea.bottomAnchor.constraint(equalTo: barPlate.topAnchor)
         webAboveKeyboard = webArea.bottomAnchor.constraint(equalTo: keyboard.topAnchor)
         webToBottom = webArea.bottomAnchor.constraint(equalTo: area.bottomAnchor)
         // About half of the test car's 344 pt. Many cars have only 240: rows of 36 pt at least,
@@ -85,10 +101,18 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
             webArea.leadingAnchor.constraint(equalTo: area.leadingAnchor),
             webArea.trailingAnchor.constraint(equalTo: area.trailingAnchor),
             webAboveBar,
+            status.topAnchor.constraint(equalTo: webArea.topAnchor),
+            status.leadingAnchor.constraint(equalTo: webArea.leadingAnchor),
+            status.trailingAnchor.constraint(equalTo: webArea.trailingAnchor),
+            status.bottomAnchor.constraint(equalTo: webArea.bottomAnchor),
+            barPlate.topAnchor.constraint(equalTo: bar.topAnchor),
+            barPlate.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            barPlate.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            barPlate.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             bar.leadingAnchor.constraint(equalTo: area.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: area.trailingAnchor),
             bar.bottomAnchor.constraint(equalTo: area.bottomAnchor),
-            bar.heightAnchor.constraint(equalToConstant: 44),
+            bar.heightAnchor.constraint(equalToConstant: CarLook.barHeight),
             keyboard.leadingAnchor.constraint(equalTo: area.leadingAnchor),
             keyboard.trailingAnchor.constraint(equalTo: area.trailingAnchor),
             keyboard.bottomAnchor.constraint(equalTo: area.bottomAnchor),
@@ -106,22 +130,24 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         bar.axis = .horizontal
         bar.distribution = .fillEqually
         bar.alignment = .fill
-        bar.backgroundColor = UIColor(white: 0.08, alpha: 1)
+        barPlate.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(barPlate)
         bar.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(bar)
-        addBarKey("Quay lại", "chevron.backward") { $0.goBack() }
-        homeKey = addBarKey("Trang chủ", "house") { $0.runOnYouTube("home") }
-        addBarKey("Tìm bằng giọng nói", "mic.fill") { $0.startVoice() }
-        let search = addBarKey("Tìm kiếm", "magnifyingglass") { $0.runOnYouTube("search") }
-        subsKey = addBarKey("Kênh đăng ký", "play.rectangle.on.rectangle") { $0.runOnYouTube("subs") }
-        youKey = addBarKey("Bạn", "person.crop.circle") { $0.runOnYouTube("you") }
-        let reload = addBarKey("Tải lại", "arrow.clockwise") { $0.reload() }
+        barPlate.addSubview(bar)
+        // Sizes that make the symbols look equally large, about 24 pt.
+        addBarKey("Quay lại", "chevron.backward", 23) { $0.goBack() }
+        homeKey = addBarKey("Trang chủ", "house", 21) { $0.runOnYouTube("home") }
+        addBarKey("Tìm bằng giọng nói", "mic", 22) { $0.startVoice() }
+        let search = addBarKey("Tìm kiếm", "magnifyingglass", 23) { $0.runOnYouTube("search") }
+        subsKey = addBarKey("Kênh đăng ký", "play.rectangle.on.rectangle", 20) { $0.runOnYouTube("subs") }
+        youKey = addBarKey("Bạn", "person.crop.circle", 23) { $0.runOnYouTube("you") }
+        let reload = addBarKey("Tải lại", "arrow.clockwise", 22) { $0.reload() }
         browseKeys = [search, subsKey, youKey, reload]
 
-        let fit = addBarKey("Khung hình", "aspectratio") { $0.run("fit") }
-        captionsKey = addBarKey("Phụ đề", "captions.bubble") { $0.run("cc") }
-        qualityKey = addBarKey("Chất lượng", "slider.horizontal.3") { $0.run("quality") }
-        listKey = addBarKey("Tiếp theo", "list.and.film") { $0.run("list") }
+        let fit = addBarKey("Khung hình", "aspectratio", 22) { $0.run("fit") }
+        captionsKey = addBarKey("Phụ đề", "captions.bubble", 22) { $0.run("cc") }
+        qualityKey = addBarKey("Chất lượng", "slider.horizontal.3", 22) { $0.run("quality") }
+        listKey = addBarKey("Tiếp theo", "rectangle.stack", 21) { $0.run("list") }
         videoKeys = [fit, captionsKey, qualityKey, listKey]
         updateBar()
     }
@@ -133,25 +159,38 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         // Not until the page says someone is signed in; not where YouTube has one quality only.
         subsKey.isHidden = watching || !isSignedIn
         qualityKey.isHidden = !watching || !hasQualities
-        bar.backgroundColor = UIColor(white: 0.08, alpha: mode == "video" ? 0.8 : 1)
+        barPlate.backgroundColor = mode == "video" ? CarLook.barOverPicture : CarLook.page
+        view.backgroundColor = mode == "video" ? CarLook.picture : CarLook.page
+        webView.backgroundColor = view.backgroundColor
     }
 
     /// Shows the bar. Over a playing video only for a while.
     private func showBar() {
         barTimer?.invalidate()
         setBar(shown: keyboard.isHidden)
-        guard mode == "video", isPlaying else { return }
+        guard barMayLeave else { return }
         barTimer = Timer.scheduledTimer(
             timeInterval: Self.barStays, target: self, selector: #selector(hideBar), userInfo: nil, repeats: false)
     }
 
+    private var barMayLeave: Bool { mode == "video" && isPlaying && status.isHidden && !keepsBar }
+
     @objc private func hideBar() {
-        if mode == "video", isPlaying { setBar(shown: false) }
+        if barMayLeave { setBar(shown: false) }
     }
 
     /// The page moves the captions out of its way.
     private func setBar(shown: Bool) {
-        bar.isHidden = !shown
+        // By alpha alone: at 0 a view takes no touches, from the moment it starts to fade.
+        let alpha: CGFloat = shown ? 1 : 0
+        if mode == "video", keyboard.isHidden {
+            UIView.animate(
+                withDuration: CarLook.fade, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]
+            ) { self.barPlate.alpha = alpha }
+        } else {
+            barPlate.layer.removeAllAnimations()
+            barPlate.alpha = alpha
+        }
         if mode == "video" { run("bar", String(shown)) }
     }
 
@@ -174,13 +213,15 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
     @discardableResult
     private func addBarKey(
-        _ name: String, _ symbol: String, _ act: @escaping (CarScreenViewController) -> Void
+        _ name: String, _ symbol: String, _ size: CGFloat, _ act: @escaping (CarScreenViewController) -> Void
     ) -> CarKey {
-        let key = CarKey(name: name, symbol: symbol)
+        let key = CarKey(name: name, symbol: symbol, symbolSize: size)
         key.addAction(UIAction { [weak self] _ in
             guard let self = self else { return }
             CarLog.add("Nút \(name)")
             act(self)
+            // The button works on the page behind the message.
+            if self.status.isFailure, self.hasPage { self.status.hide() }
             self.showBar()
         }, for: .touchUpInside)
         bar.addArrangedSubview(key)
@@ -232,7 +273,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         voiceTurn += 1
         let turn = voiceTurn
         run("hush") // the microphone would hear the video
-        voicePanel.show("Đang mở micro…")
+        voicePanel.show("Đang mở micro…", .opening)
         webView.evaluateJavaScript("!!(window.__tabnoVoice && __tabnoVoice.start())") { [weak self] result, _ in
             guard let self = self, self.voiceTurn == turn else { return }
             self.listen(turn, youTube: result as? Bool == true)
@@ -247,23 +288,24 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
             guard let self = self else { return }
             switch event {
             case .opening:
-                self.voicePanel.show("Đang mở micro…")
+                self.voicePanel.show("Đang mở micro…", .opening)
             case .listening:
-                self.voicePanel.show("Nói tên bài hát, ca sĩ…")
+                self.voicePanel.show("Nói tên bài hát, ca sĩ…", .listening)
             case .heard(let text):
-                self.voicePanel.show(text)
+                self.voicePanel.show(text, .heard)
             case .done(let text):
-                self.voicePanel.show(text)
+                self.voicePanel.show(text, .searching)
                 CarLog.add("Tìm bằng giọng nói của Apple (\(text.count) ký tự)")
                 self.stopYouTubeVoice()
                 // Its way back in the page's history first, or it takes the results away.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.search(text) }
                 self.closeVoice(turn, after: 1, resume: false)
             case .answered:
+                self.voicePanel.show(nil, .searching)
                 CarLog.add("Tìm bằng giọng nói của YouTube")
                 self.closeVoice(turn, after: 0.8, resume: false)
             case .failed(let reason):
-                self.voicePanel.show(reason, isError: true)
+                self.voicePanel.show(reason, .failed)
                 self.closeVoice(turn, after: 3, resume: true)
             }
         }
@@ -296,7 +338,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         address.queryItems = [URLQueryItem(name: "search_query", value: text)]
         // queryItems leaves + alone, which YouTube reads as a space.
         address.percentEncodedQuery = address.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        if let url = address.url { webView.load(URLRequest(url: url)) }
+        if let url = address.url { load(url) }
     }
 
     // MARK: Page script (Web/car.js)
@@ -325,6 +367,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
                 hideKeyboard()
             }
         case "state":
+            if !status.isFailure { status.hide() } // the page has something to show
             let path = body["path"] as? String ?? ""
             let newMode = body["mode"] as? String ?? ""
             let nowPlaying = body["playing"] as? Bool == true
@@ -402,6 +445,10 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     /// For the buttons that work through YouTube's page. Elsewhere (Google sign-in, a page that
     /// never loaded) they lead back to YouTube.
     private func runOnYouTube(_ function: String) {
+        guard hasPage else {
+            if !webView.isLoading { load(CarHub.home) }
+            return
+        }
         let host = webView.url?.host ?? ""
         if host == "youtube.com" || host.hasSuffix(".youtube.com") {
             run(function)
@@ -443,19 +490,25 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
     func load(_ url: URL) {
         loadViewIfNeeded()
-        loadedURL = url
+        wantedURL = url
+        // The page there is stays until the next one comes.
+        if !hasPage || !status.isHidden { status.showLoading() }
         webView.load(URLRequest(url: url))
     }
 
     func reload() {
-        if webView.url == nil, let url = loadedURL {
-            webView.load(URLRequest(url: url))
+        if webView.url == nil || !status.isHidden {
+            load(wantedURL)
         } else {
             webView.reload()
         }
     }
 
     func goBack() {
+        if status.isFailure, hasPage {
+            status.hide() // back to the page behind it
+            return
+        }
         if mode == "list" {
             run("list") // back to the picture
             return
@@ -467,12 +520,15 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         if voice.isListening { stopYouTubeVoice() }
         closeVoice(resume: false) // or the microphone stays open with the car gone
         webView.stopLoading()
+        status.hide()
     }
 
     // MARK: Web view events
 
     // The input the keyboard was open for is gone with its page.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        hasPage = true
+        if status.isFailure { status.hide() }
         hideKeyboard()
         leaveVideo() // car.js tells anew, where it runs
     }
@@ -489,6 +545,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         CarLog.add("Web tải xong: \(webView.url?.host ?? "?")")
+        if !status.isFailure { status.hide() } // a page without car.js's messages
         if opensKeyboardWhenLoaded {
             opensKeyboardWhenLoaded = false
             run("search")
@@ -497,6 +554,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         CarLog.add("Web lỗi: \(error.localizedDescription)")
+        if mode == "" { showFailure(error) }
     }
 
     func webView(
@@ -504,6 +562,18 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         withError error: Error
     ) {
         CarLog.add("Web không mở được: \(error.localizedDescription)")
+        showFailure(error)
+    }
+
+    private func showFailure(_ error: Error) {
+        let error = error as NSError
+        // Not failures: given up for the next page, or an address that is no page.
+        if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
+        if error.domain == "WebKitErrorDomain" { return }
+        if let url = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL { wantedURL = url }
+        hideKeyboard()
+        status.showFailure(error)
+        showBar()
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -511,6 +581,9 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         CarHealth.shared.webKills += 1
         hideKeyboard()
         leaveVideo()
+        hasPage = false
+        if let url = webView.url { wantedURL = url }
+        status.showLoading()
         webView.reload()
     }
 

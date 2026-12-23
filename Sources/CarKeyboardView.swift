@@ -32,9 +32,6 @@ final class CarKeyboardView: UIView {
         let width: CGFloat
     }
 
-    private static let keyFill = UIColor(white: 0.32, alpha: 1)
-    private static let actionFill = UIColor(white: 0.2, alpha: 1)
-
     private var rows: [[Slot]] = []
     private var letters: [CarKey] = []
     private var shiftKey: CarKey?
@@ -45,7 +42,7 @@ final class CarKeyboardView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor(white: 0.1, alpha: 1)
+        backgroundColor = CarLook.page
         build()
     }
 
@@ -76,7 +73,7 @@ final class CarKeyboardView: UIView {
 
         let text = page.rows.map { row in row.map { Slot(key: textKey(String($0)), width: 1) } }
         let pages = page == .letters ? pageKey("123", .symbols) : pageKey("ABC", .letters)
-        let hide = actionKey("Ẩn bàn phím", "keyboard.chevron.compact.down") { [weak self] in
+        let hide = actionKey("Ẩn bàn phím", "keyboard.chevron.compact.down", size: 17) { [weak self] in
             self?.onHide()
         }
         rows = [
@@ -112,7 +109,7 @@ final class CarKeyboardView: UIView {
 
     /// Types on touch down, so quick taps that slide a little still count.
     private func textKey(_ text: String) -> CarKey {
-        let key = CarKey(name: text, title: text, fill: Self.keyFill, inset: 2)
+        let key = CarKey(name: text, title: text, fill: CarLook.surface)
         key.addAction(UIAction { [weak self, weak key] _ in
             guard let self = self, let text = key?.title else { return }
             self.onInsert(text)
@@ -123,13 +120,13 @@ final class CarKeyboardView: UIView {
     }
 
     private func spaceKey() -> CarKey {
-        let key = CarKey(name: "Dấu cách", fill: Self.keyFill, inset: 2)
+        let key = CarKey(name: "Dấu cách", fill: CarLook.surface)
         key.addAction(UIAction { [weak self] _ in self?.onInsert(" ") }, for: .touchDown)
         return key
     }
 
     private func backspaceKey() -> CarKey {
-        let key = CarKey(name: "Xoá", symbol: "delete.left", fill: Self.actionFill, inset: 2)
+        let key = CarKey(name: "Xoá", symbol: "delete.left", fill: CarLook.surface)
         key.addAction(UIAction { [weak self] _ in self?.startRepeat() }, for: .touchDown)
         key.addAction(
             UIAction { [weak self] _ in self?.stopRepeat() },
@@ -162,7 +159,7 @@ final class CarKeyboardView: UIView {
     }
 
     private func pageKey(_ title: String, _ page: Page) -> CarKey {
-        let key = CarKey(name: title, title: title, fill: Self.actionFill, inset: 2)
+        let key = CarKey(name: title, title: title, fill: CarLook.surface)
         key.addAction(UIAction { [weak self] _ in
             self?.shifted = false
             self?.page = page
@@ -176,12 +173,12 @@ final class CarKeyboardView: UIView {
         let key = actionKey(search ? "Tìm" : "Xong", search ? "magnifyingglass" : "return") {
             [weak self] in self?.onSubmit()
         }
-        key.fill = .systemRed
+        key.fill = CarLook.accent
         return key
     }
 
-    private func actionKey(_ name: String, _ symbol: String, _ act: @escaping () -> Void) -> CarKey {
-        let key = CarKey(name: name, symbol: symbol, fill: Self.actionFill, inset: 2)
+    private func actionKey(_ name: String, _ symbol: String, size: CGFloat = 20, _ act: @escaping () -> Void) -> CarKey {
+        let key = CarKey(name: name, symbol: symbol, symbolSize: size, fill: CarLook.surface)
         key.addAction(UIAction { _ in act() }, for: .touchUpInside)
         return key
     }
@@ -190,6 +187,6 @@ final class CarKeyboardView: UIView {
         for key in letters {
             key.title = shifted ? key.title?.uppercased() : key.title?.lowercased()
         }
-        shiftKey?.fill = shifted ? .systemGray : Self.actionFill
+        shiftKey?.isSelected = shifted
     }
 }

@@ -16,6 +16,7 @@ final class CarWindowSceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         let screen = CarScreenViewController()
         let window = UIWindow(windowScene: scene)
+        window.backgroundColor = CarLook.page
         window.rootViewController = screen
         window.makeKeyAndVisible()
         self.window = window

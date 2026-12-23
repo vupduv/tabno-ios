@@ -38,37 +38,43 @@ final class CarPreviewViewController: UIViewController {
 
     private var size: Size
     private let opensKeyboard: Bool
+    private let video: String?
     private let screen = CarScreenViewController()
     private let sizeButton = UIButton(type: .system)
     private let close = UIButton(type: .close)
     private let stage = UIView()
 
-    init(size: Size = Size.all[0], opensKeyboard: Bool = false) {
+    init(size: Size = Size.all[0], opensKeyboard: Bool = false, video: String? = nil) {
         self.size = size
         self.opensKeyboard = opensKeyboard
+        self.video = video
         super.init(nibName: nil, bundle: nil)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    /// The preview asked for by launch arguments: -carPreview 380x344 -carKeyboard YES
+    /// The preview asked for by launch arguments: -carPreview 380x344 -carKeyboard YES,
+    /// or with -carVideo and a video's id, its bar shown for good
     static func fromLaunchArguments() -> CarPreviewViewController? {
         let defaults = UserDefaults.standard
         guard let size = defaults.string(forKey: "carPreview").flatMap({ Size($0) }) else { return nil }
         return CarPreviewViewController(
-            size: size, opensKeyboard: defaults.bool(forKey: "carKeyboard"))
+            size: size, opensKeyboard: defaults.bool(forKey: "carKeyboard"),
+            video: defaults.string(forKey: "carVideo"))
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = CarLook.phonePage
+        view.tintColor = CarLook.phoneText
 
         sizeButton.showsMenuAsPrimaryAction = true
+        sizeButton.titleLabel?.font = CarLook.buttonFont
         sizeButton.titleLabel?.adjustsFontSizeToFitWidth = true
         close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
         let top = UIStackView(arrangedSubviews: [sizeButton, close])
-        top.spacing = 12
+        top.spacing = CarLook.margin
 
         for part in [top, stage] {
             part.translatesAutoresizingMaskIntoConstraints = false
@@ -76,11 +82,11 @@ final class CarPreviewViewController: UIViewController {
         }
         let area = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            top.topAnchor.constraint(equalTo: area.topAnchor, constant: 8),
-            top.leadingAnchor.constraint(equalTo: area.leadingAnchor, constant: 12),
-            top.trailingAnchor.constraint(equalTo: area.trailingAnchor, constant: -12),
-            top.heightAnchor.constraint(equalToConstant: 44),
-            stage.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 8),
+            top.topAnchor.constraint(equalTo: area.topAnchor, constant: CarLook.gap),
+            top.leadingAnchor.constraint(equalTo: area.leadingAnchor, constant: CarLook.margin),
+            top.trailingAnchor.constraint(equalTo: area.trailingAnchor, constant: -CarLook.margin),
+            top.heightAnchor.constraint(equalToConstant: CarLook.touch),
+            stage.topAnchor.constraint(equalTo: top.bottomAnchor, constant: CarLook.gap),
             stage.leadingAnchor.constraint(equalTo: area.leadingAnchor),
             stage.trailingAnchor.constraint(equalTo: area.trailingAnchor),
             stage.bottomAnchor.constraint(equalTo: area.bottomAnchor),
@@ -92,7 +98,8 @@ final class CarPreviewViewController: UIViewController {
         stage.addSubview(screen.view)
         screen.didMove(toParent: self)
         screen.opensKeyboardWhenLoaded = opensKeyboard
-        screen.load(CarHub.home)
+        screen.keepsBar = video != nil
+        screen.load(video.flatMap { URL(string: "https://m.youtube.com/watch?v=\($0)") } ?? CarHub.home)
         show(size)
     }
 
