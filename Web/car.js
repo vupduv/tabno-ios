@@ -13,6 +13,18 @@
 		try { webkit.messageHandlers.tabno.postMessage(m); } catch (err) { }
 	}
 
+	// Always "in view" for YouTube, or it stops the sound when another app takes the car's screen or the phone locks.
+	// On window, capturing: before any listener of the page.
+	if (YT) {
+		try {
+			Object.defineProperty(document, 'hidden', { get: function () { return false; }, configurable: true });
+			Object.defineProperty(document, 'visibilityState', { get: function () { return 'visible'; }, configurable: true });
+			['visibilitychange', 'webkitvisibilitychange'].forEach(function (type) {
+				addEventListener(type, function (ev) { ev.stopImmediatePropagation(); }, true);
+			});
+		} catch (err) { }
+	}
+
 	// ---------------------------------------------------------------- which input the keyboard is for
 
 	var KINDS = { text: 'text', search: 'search', email: 'email', password: 'password', tel: 'number', number: 'number', url: 'url' };
@@ -242,6 +254,119 @@
 		Object.keys(TRACK).forEach(function (action) {
 			try { setAction.call(session, action, on ? TRACK[action] : null); } catch (err) { }
 		});
+	}
+
+	// ---------------------------------------------------------------- a video that broke goes on by itself
+
+	// From Tabno Android's yt_car_gestures.js. First the stream anew, then a fresh page at the same place. A video that
+	// is paused is left alone: trying again would start its sound.
+	var STILL = 6;            // seconds the clock may stand while the player says it plays
+	var SLOW = 15000;         // ms a new try has to bring a picture
+	var GOOD = 20;            // seconds of playing after which past trouble is forgotten
+	var PAGES = 2;            // fresh pages per video without that much playing in between: no loop
+	var RELOADED = 'tabno-reload';
+	var seen = { id: '' };     // the video looked at
+
+	function player() {
+		return document.querySelector('#movie_player');
+	}
+	function mainVideo() {
+		return document.querySelector('#movie_player video.html5-main-video');
+	}
+	function call(p, name) {
+		try { return typeof p[name] === 'function' ? p[name]() : undefined; } catch (err) { }
+	}
+	// "Something went wrong" is on the screen (YouTube puts the class on a box inside the player).
+	function failed() {
+		var e = document.querySelector('#movie_player .ytp-error');
+		return !!e && e.getClientRects().length > 0;
+	}
+	function log(text) {
+		post({ type: 'log', text: text });
+	}
+	function onError(code) {
+		// Removed, private or not allowed here: nothing helps.
+		seen.gone = code === 100 || code === 101 || code === 150;
+		log('YouTube báo lỗi ' + code);
+	}
+
+	function tryAgain(p, why) {
+		var at = Math.floor(seen.time);
+		if (!seen.tried && typeof p.loadVideoById === 'function') {
+			seen.tried = Date.now();
+			log(why + ', tải lại luồng ở giây ' + at);
+			p.loadVideoById({ videoId: seen.id, startSeconds: at });
+			return;
+		}
+		// Not while a search is being typed: once that is over, the video is still broken and gets its turn.
+		if (target || searchInput()) return;
+		var last = (sessionStorage.getItem(RELOADED) || '').split(' ');
+		var pages = last[0] === seen.id ? +last[1] : 0;
+		if (pages >= PAGES) return;
+		sessionStorage.setItem(RELOADED, seen.id + ' ' + (pages + 1));
+		seen.tried = Date.now();
+		log(why + ', tải lại trang ở giây ' + at);
+		var u = new URL(location.href);
+		u.searchParams.set('v', seen.id);
+		if (seen.live) u.searchParams.delete('t');
+		else u.searchParams.set('t', at + 's');
+		location.replace(u.href);
+	}
+
+	function watchVideo() {
+		if (location.pathname !== '/watch') return;
+		var p = player(), v = mainVideo();
+		if (!p || !v) return;
+		if (!p.__tabnoError && typeof p.addEventListener === 'function') {
+			p.__tabnoError = true;
+			p.addEventListener('onError', onError);
+		}
+		var data = call(p, 'getVideoData') || {}, state = call(p, 'getPlayerState');
+		if (!data.video_id || state === undefined) return;
+		if (data.video_id !== seen.id) seen = { id: data.video_id, time: 0, clock: -1, still: 0, good: 0, tried: 0 };
+		seen.live = data.isLive;
+
+		var ad = p.classList.contains('ad-showing'), t = v.currentTime;
+		if (!ad && v.readyState >= 1 && t > 0) seen.time = t;
+		var broken = failed();
+		if (!broken) seen.paused = state === 2;
+		// By the clock, not by the pictures: with the phone locked those may stand while the sound goes on. By counting looks, not
+		// by the time of day: iOS may hold our timers for a while.
+		var plays = state === 1 && !v.paused, moves = plays && t !== seen.clock;
+		seen.still = plays && !moves && seen.clock >= 0 ? seen.still + 1 : 0;
+		seen.good = moves ? seen.good + 1 : 0;
+		seen.clock = plays ? t : -1;
+		if (seen.good >= GOOD && !broken) {
+			seen.tried = 0;
+			sessionStorage.removeItem(RELOADED);
+		}
+		if (seen.paused || seen.gone || !navigator.onLine) return;
+		var waited = Date.now() - seen.tried;
+		if (seen.tried && waited < SLOW) return;
+		if (broken) tryAgain(p, 'Video lỗi');
+		else if (seen.still >= STILL) tryAgain(p, 'Video đứng');
+		else if (seen.tried && !seen.good && v.readyState < 2) tryAgain(p, 'Video chưa lên lại');
+	}
+
+	if (YT) {
+		setInterval(function () {
+			try { watchVideo(); } catch (err) { }
+		}, 1000);
+		// What failed for want of a network gets its tries back, twice a minute at most.
+		var netAt = 0;
+		addEventListener('online', function () {
+			if (Date.now() - netAt < 30000) return;
+			netAt = Date.now();
+			seen.tried = 0;
+			sessionStorage.removeItem(RELOADED);
+		});
+		// A fresh /watch page starts muted ("tap to unmute"). In the car the video always has its sound.
+		document.addEventListener('playing', function (ev) {
+			var p = player(), v = ev.target;
+			if (location.pathname !== '/watch' || !p || v !== mainVideo()) return;
+			if (call(p, 'isMuted')) call(p, 'unMute');
+			if (v.muted) v.muted = false;
+		}, true);
 	}
 
 	// ---------------------------------------------------------------- looks
