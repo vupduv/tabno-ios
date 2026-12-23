@@ -52,6 +52,8 @@ final class CarKey: UIControl {
 
     override var isHighlighted: Bool { didSet { recolor() } }
     override var isSelected: Bool { didSet { recolor() } }
+    /// Only looks unavailable: a tap still answers, with the reason.
+    var isDimmed = false { didSet { icon.alpha = isDimmed ? 0.35 : 1 } }
 
     private func recolor() {
         plate.backgroundColor = isHighlighted ? UIColor(white: 0.5, alpha: 1) : fill

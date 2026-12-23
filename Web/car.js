@@ -172,6 +172,7 @@
 			var e = searchInput();
 			if (e) {
 				clearInterval(searching);
+				mode(); // the search box is in the page the video covers
 				e.focus({ preventScroll: true });
 				open(e);
 				return;
@@ -203,8 +204,16 @@
 			return;
 		}
 		var b = document.querySelector(selector);
-		if (YT && b) b.click();
-		else location.href = YT ? path : HOME + path.slice(1);
+		if (!YT || !b) {
+			location.href = YT ? path : HOME + path.slice(1);
+			return;
+		}
+		// A page that has just loaded may not listen yet.
+		var from = location.href;
+		b.click();
+		if (location.pathname !== path) setTimeout(function () {
+			if (location.href === from) location.href = path;
+		}, 1500);
 	}
 
 	window.__tabno = {
@@ -215,7 +224,11 @@
 		search: search,
 		home: function () { go('ytm-pivot-bar-item-renderer .pivot-w2w,ytm-mobile-topbar-renderer ytm-home-logo button', '/'); },
 		you: function () { go('ytm-pivot-bar-item-renderer .pivot-you', '/feed/you'); },
-		subs: function () { go('ytm-pivot-bar-item-renderer .pivot-subs', '/feed/subscriptions'); }
+		subs: function () { go('ytm-pivot-bar-item-renderer .pivot-subs', '/feed/subscriptions'); },
+		fit: nextFit,
+		cc: toggleCaptions,
+		quality: nextQuality,
+		list: toggleList
 	};
 
 	// ---------------------------------------------------------------- the car's next and previous buttons
@@ -255,6 +268,127 @@
 			try { setAction.call(session, action, on ? TRACK[action] : null); } catch (err) { }
 		});
 	}
+
+	// ---------------------------------------------------------------- the watch page: the picture and nothing else
+
+	// The video has the whole window; YouTube's page is out of sight behind it. What a driver changes is on the app's
+	// bar: how the picture sits, captions, quality, and what to play next. That list takes the picture's place while it
+	// is open (the sound goes on) and never lies over it.
+	var FITS = ['Vừa khung', 'Phóng đầy', 'Kéo giãn'], FIT = 'tabno-fit';
+	var FIT_MIN = 0.55;       // less of the picture left than this (a vertical video): shown whole
+	var fit = 0, listFor = null;
+	try { fit = +localStorage.getItem(FIT) % 3 || 0; } catch (err) { }
+
+	function videoId() {
+		return location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') : null;
+	}
+	function fitSuits() {
+		var v = mainVideo();
+		if (!v || !v.videoWidth || !v.videoHeight || !innerHeight) return true;
+		var r = v.videoWidth / v.videoHeight / (innerWidth / innerHeight);
+		return Math.min(r, 1 / r) >= FIT_MIN;
+	}
+	function isListOpen() {
+		return !!listFor && listFor === videoId(); // another video was chosen: closed
+	}
+	function mode() {
+		var root = document.documentElement;
+		if (!root || !YT) return '';
+		var id = videoId();
+		if (!isListOpen()) listFor = null;
+		var now = !id || searchInput() ? '' : listFor ? 'list' : 'video';
+		var changed = root.classList.contains('tabno-video') !== (now === 'video');
+		root.classList.toggle('tabno-video', now === 'video');
+		root.classList.toggle('tabno-list', now === 'list');
+		var on = now === 'video' && fit !== 0 && fitSuits();
+		root.classList.toggle('tabno-cover', on && fit === 1);
+		root.classList.toggle('tabno-stretch', on && fit === 2);
+		if (changed) {
+			var p = player();
+			if (p && typeof p.setInternalSize === 'function') try { p.setInternalSize(); } catch (err) { }
+		}
+		return now;
+	}
+
+	var bubble = null, bubbleTimer = 0;
+	function say(text) {
+		if (!bubble) {
+			bubble = document.createElement('div');
+			bubble.id = 'tabno-bubble';
+		}
+		if (!bubble.isConnected) document.documentElement.appendChild(bubble);
+		bubble.textContent = text;
+		bubble.style.opacity = '1';
+		clearTimeout(bubbleTimer);
+		bubbleTimer = setTimeout(function () { bubble.style.opacity = '0'; }, 1400);
+	}
+
+	function nextFit() {
+		fit = (fit + 1) % 3;
+		try { localStorage.setItem(FIT, fit); } catch (err) { }
+		mode();
+		say(fit === 0 || fitSuits() ? FITS[fit] : FITS[fit] + ' · video này giữ nguyên hình');
+		tick();
+	}
+
+	function captions() {
+		var p = player(), r = p && call(p, 'getPlayerResponse');
+		var list = r && r.captions && r.captions.playerCaptionsTracklistRenderer;
+		if (!list || !list.captionTracks || !list.captionTracks.length) return '';
+		return call(p, 'isSubtitlesOn') ? 'on' : 'off';
+	}
+	function toggleCaptions() {
+		var was = captions(), p = player();
+		if (!was) {
+			say('Video này không có phụ đề');
+			return;
+		}
+		call(p, 'toggleSubtitles');
+		say(was === 'on' ? 'Tắt phụ đề' : 'Bật phụ đề');
+		setTimeout(tick, 200);
+	}
+
+	// Up to 1080p: more is lost on a car's screen. An iPhone without MediaSource gets one quality from YouTube, 360p.
+	var QUALITIES = { auto: 'Tự động', hd1080: '1080p', hd720: '720p', large: '480p', medium: '360p' };
+	var quality = 'auto';
+	function qualities() {
+		var p = player(), have = p && call(p, 'getAvailableQualityLevels') || [];
+		var some = Object.keys(QUALITIES).filter(function (q) { return q !== 'auto' && have.indexOf(q) >= 0; });
+		return some.length > 1 ? ['auto'].concat(some) : [];
+	}
+	function nextQuality() {
+		var p = player(), all = qualities();
+		if (!all.length) return;
+		quality = all[(all.indexOf(quality) + 1) % all.length];
+		try { p.setPlaybackQualityRange(quality, quality); } catch (err) { }
+		say('Chất lượng: ' + QUALITIES[quality]);
+	}
+
+	// A mix or playlist has its list in a panel of its own, which may be closed or not built yet.
+	function openPanel(id, tries) {
+		if (listFor !== id || tries > 12) return;
+		var rows = document.querySelector('.engagement-panel-playlist .engagement-panel-content-wrapper');
+		var entry = document.querySelector('ytm-playlist-panel-entry-point.entry-point-showing');
+		if (entry && tries % 4 === 0 && !(rows && rows.getBoundingClientRect().height > 0)) entry.click();
+		setTimeout(openPanel, 400, id, tries + 1);
+	}
+	function toggleList() {
+		listFor = isListOpen() ? null : videoId();
+		mode();
+		if (listFor) {
+			scrollTo(0, 0);
+			openPanel(listFor, 0);
+		}
+		tick();
+	}
+
+	// The app shows its bar on a touch and puts it away by itself.
+	if (YT) document.addEventListener('touchstart', function () {
+		if (document.documentElement.classList.contains('tabno-video')) post({ type: 'touch' });
+	}, { capture: true, passive: true });
+	if (YT) ['loadedmetadata', 'resize'].forEach(function (type) {
+		document.addEventListener(type, function (ev) { if (ev.target === mainVideo()) mode(); }, true);
+	});
 
 	// ---------------------------------------------------------------- a video that broke goes on by itself
 
@@ -371,7 +505,7 @@
 
 	// ---------------------------------------------------------------- looks
 
-	var LARGE = '.mweb-landscape-full-size-player.mweb-landscape-full-size-player'; // twice: to outweigh its own rule
+	var BAR = 56;             // the app's bar over the picture: 44 pt, more in a page that is scaled down
 	var css = document.createElement('style');
 	css.textContent =
 		'*,*::before,*::after{-webkit-tap-highlight-color:transparent !important}' + (!YT ? '' :
@@ -385,20 +519,35 @@
 		'.ytSuggestionComponentMweb{min-height:42px !important;display:flex !important;align-items:center !important}' +
 		'.ytSuggestionComponentMweb .ytSuggestionComponentText{flex:1 1 auto;min-width:0;min-height:42px;display:flex;align-items:center}' +
 		'.ytSuggestionComponentMweb .ytSuggestionComponentText *{font-size:17px !important;line-height:22px !important}' +
-		// The picture on the watch page. On a phone held sideways YouTube takes 96px off the player's height; in the car's
-		// nearly square window that left a third of the picture, between two black bars. As wide as the window instead,
-		// as long as its height leaves room for the top bar (48) and the title. (No !important: Shorts and YouTube's
-		// fullscreen have rules of their own. The second pair is for a layout YouTube tries out on some visitors.)
-		'@media (max-width:930px) and (orientation:landscape){' +
-		'html .player-container .player-size,html ytm-watch .player-size,' +
-		LARGE + ' .player-container .player-size,' + LARGE + ' ytm-watch .player-size' +
-		'{height:auto;padding-bottom:min(56.25%,calc(100vh - 86px))}' +
-		// A mix or playlist's "up next" floats over the bottom of the page, now over the picture and its progress bar:
-		// one line in the room under them.
-		'ytm-playlist-panel-entry-point.entry-point-showing{left:0 !important;right:0 !important;bottom:0 !important;' +
-		'width:auto !important;height:38px !important;border-radius:0 !important;opacity:1 !important}' +
-		'.playlist-entrypoint-background-protection{height:0 !important;background:none !important}' + // its parent
-		'ytm-playlist-panel-entry-point .playlist-panel-subhead{display:none !important}}' +
+		// The watch page (see mode). YouTube's menus stay usable over the picture.
+		'html.tabno-video,html.tabno-video body{overflow:hidden !important;background:#000 !important}' +
+		'html.tabno-video ytm-app{visibility:hidden !important}' +
+		'html.tabno-video bottom-sheet-container{visibility:visible !important}' +
+		'html.tabno-video #player-container-id{position:fixed !important;top:0 !important;left:0 !important;' +
+		'width:100vw !important;height:100vh !important;margin:0 !important;z-index:10 !important;background:#000 !important;transform:none !important}' +
+		'html.tabno-video #player-container-id .player-size{width:100vw !important;height:100vh !important;padding:0 !important;margin:0 !important}' +
+		'html.tabno-video #movie_player .html5-video-container{width:100% !important;height:100% !important}' +
+		'html.tabno-video #movie_player video.html5-main-video{left:0 !important;top:0 !important;width:100% !important;' +
+		'height:100% !important;object-fit:contain !important}' +
+		'html.tabno-cover #movie_player video.html5-main-video{object-fit:cover !important}' +
+		'html.tabno-stretch #movie_player video.html5-main-video{object-fit:fill !important}' +
+		// YouTube's buttons over the picture end above the app's bar; those the bar has are not there twice.
+		'html.tabno-video #player-control-overlay{top:0 !important;height:calc(100vh - ' + BAR + 'px) !important}' +
+		'html.tabno-video .player-controls-top,html.tabno-video .player-controls-bottom-right,' +
+		'html.tabno-video #player-endscreen-container,html.tabno-video #player-cinematics-container,' +
+		'html.tabno-video #player-thumbnail-overlay{display:none !important}' +
+		// What to play next: only that, from edge to edge.
+		'html.tabno-list #player-container-id{position:fixed !important;top:0 !important;opacity:0 !important;pointer-events:none !important}' +
+		'html.tabno-list #header-bar,html.tabno-list .mobile-topbar-header-background,html.tabno-list .player-placeholder,' +
+		'html.tabno-list ytm-single-column-watch-next-results-renderer>:not(.related-items-container),' +
+		'html.tabno-list ytm-playlist-panel-entry-point,html.tabno-list .engagement-panel-playlist .engagement-panel-section-list-header-wrapper,' +
+		'html.tabno-list .engagement-panel-playlist ytw-scrim{display:none !important}' +
+		'html.tabno-list ytm-app{padding-top:0 !important}' +
+		'html.tabno-list ytm-engagement-panel{position:fixed !important;top:0 !important;bottom:0 !important;left:0 !important;' +
+		'right:0 !important;height:auto !important;overflow-y:auto !important;transform:none !important}' +
+		'#tabno-bubble{position:fixed;left:50%;top:16px;transform:translateX(-50%);max-width:90vw;padding:8px 16px;border-radius:20px;' +
+		'background:rgba(0,0,0,.8);color:#fff;font:600 18px -apple-system,sans-serif;white-space:nowrap;opacity:0;' +
+		'transition:opacity .2s;pointer-events:none;z-index:2147483647}' +
 		// The home page's filter chips, and the room they leave: not on a low screen (see lowScreen).
 		'html.tabno-low ytm-feed-filter-chip-bar-renderer{display:none !important}' +
 		'html.tabno-low .rich-grid-renderer-header{margin-bottom:0 !important}');
@@ -416,7 +565,7 @@
 	}
 	if (YT) addEventListener('resize', lowScreen);
 
-	var last = '';
+	var last = '', manyQualities = false;
 	function tick() {
 		var root = document.head || document.documentElement;
 		if (!root) return; // before the page's first tag
@@ -430,13 +579,17 @@
 		if (YT) lowScreen();
 		if (!document.body) return;
 		var known = window.ytcfg && ytcfg.get && ytcfg.get('LOGGED_IN');
+		var now = mode(), p = now && player();
+		if (now && qualities().length) manyQualities = true;
 		var state = {
-			type: 'state', path: location.pathname,
+			type: 'state', path: location.pathname, mode: now,
+			playing: !!p && call(p, 'getPlayerState') === 1,
+			captions: p ? captions() : '', qualities: manyQualities,
 			signedIn: YT && (typeof known === 'boolean' ? known : /(^|; )(SAPISID|__Secure-3PAPISID)=/.test(document.cookie))
 		};
-		var now = JSON.stringify(state);
-		if (now === last) return;
-		last = now;
+		var text = JSON.stringify(state);
+		if (text === last) return;
+		last = text;
 		post(state);
 	}
 	tick();

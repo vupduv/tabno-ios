@@ -3,6 +3,8 @@ import WebKit
 
 /// What the car shows: a web view, and under it either a bar of buttons or the keyboard.
 /// The bar takes the place of YouTube's own tabs, which Web/car.js hides.
+/// While a video is watched the picture has the whole window: the bar lies over its lower edge, with
+/// what a driver changes on a video, and goes away by itself.
 final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private var webView: WKWebView!
     /// The web view's place on the screen; the web view itself can be laid out larger and scaled.
@@ -11,10 +13,25 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     private let keyboard = CarKeyboardView()
     private var webAboveBar: NSLayoutConstraint!
     private var webAboveKeyboard: NSLayoutConstraint!
+    private var webToBottom: NSLayoutConstraint!
     private var homeKey: CarKey!
     private var subsKey: CarKey!
     private var youKey: CarKey!
+    private var captionsKey: CarKey!
+    private var qualityKey: CarKey!
+    private var listKey: CarKey!
+    /// Keys for looking around YouTube, and those for the video being watched.
+    private var browseKeys: [CarKey] = []
+    private var videoKeys: [CarKey] = []
     private var loadedURL: URL?
+
+    /// What the page shows, as Web/car.js tells: "video", "list" (what to play next) or "" for the rest.
+    private var mode = ""
+    private var isPlaying = false
+    private var isSignedIn = false
+    private var hasQualities = false
+    private var barTimer: Timer?
+    private static let barStays: TimeInterval = 4
 
     /// For the preview's screenshots.
     var opensKeyboardWhenLoaded = false
@@ -46,6 +63,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         let area = view.safeAreaLayoutGuide
         webAboveBar = webArea.bottomAnchor.constraint(equalTo: bar.topAnchor)
         webAboveKeyboard = webArea.bottomAnchor.constraint(equalTo: keyboard.topAnchor)
+        webToBottom = webArea.bottomAnchor.constraint(equalTo: area.bottomAnchor)
         // About half of the test car's 344 pt. Many cars have only 240: rows of 36 pt at least,
         // and no taller than a finger needs on a bigger screen.
         let keyboardHeight = keyboard.heightAnchor.constraint(equalTo: area.heightAnchor, multiplier: 0.49)
@@ -77,11 +95,49 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         view.addSubview(bar)
         addBarKey("Quay lại", "chevron.backward") { $0.goBack() }
         homeKey = addBarKey("Trang chủ", "house") { $0.runOnYouTube("home") }
-        addBarKey("Tìm kiếm", "magnifyingglass") { $0.runOnYouTube("search") }
+        let search = addBarKey("Tìm kiếm", "magnifyingglass") { $0.runOnYouTube("search") }
         subsKey = addBarKey("Kênh đăng ký", "play.rectangle.on.rectangle") { $0.runOnYouTube("subs") }
-        subsKey.isHidden = true // until the page says someone is signed in
         youKey = addBarKey("Bạn", "person.crop.circle") { $0.runOnYouTube("you") }
-        addBarKey("Tải lại", "arrow.clockwise") { $0.reload() }
+        let reload = addBarKey("Tải lại", "arrow.clockwise") { $0.reload() }
+        browseKeys = [search, subsKey, youKey, reload]
+
+        let fit = addBarKey("Khung hình", "aspectratio") { $0.run("fit") }
+        captionsKey = addBarKey("Phụ đề", "captions.bubble") { $0.run("cc") }
+        qualityKey = addBarKey("Chất lượng", "slider.horizontal.3") { $0.run("quality") }
+        listKey = addBarKey("Tiếp theo", "text.badge.plus") { $0.run("list") }
+        videoKeys = [fit, captionsKey, qualityKey, listKey]
+        updateBar()
+    }
+
+    private func updateBar() {
+        let watching = mode != ""
+        browseKeys.forEach { $0.isHidden = watching }
+        videoKeys.forEach { $0.isHidden = !watching }
+        // Not until the page says someone is signed in; not where YouTube has one quality only.
+        subsKey.isHidden = watching || !isSignedIn
+        qualityKey.isHidden = !watching || !hasQualities
+        bar.backgroundColor = UIColor(white: 0.08, alpha: mode == "video" ? 0.8 : 1)
+    }
+
+    /// Shows the bar. Over a playing video only for a while.
+    private func showBar() {
+        barTimer?.invalidate()
+        bar.isHidden = !keyboard.isHidden
+        guard mode == "video", isPlaying else { return }
+        barTimer = Timer.scheduledTimer(withTimeInterval: Self.barStays, repeats: false) { [weak self] _ in
+            guard let self = self, self.mode == "video", self.isPlaying else { return }
+            self.bar.isHidden = true
+        }
+    }
+
+    private func layoutWeb() {
+        // Off before on: two at once would conflict.
+        let bottom: NSLayoutConstraint =
+            !keyboard.isHidden ? webAboveKeyboard : mode == "video" ? webToBottom : webAboveBar
+        for other in [webAboveBar, webAboveKeyboard, webToBottom] where other !== bottom {
+            other?.isActive = false
+        }
+        bottom.isActive = true
     }
 
     @discardableResult
@@ -93,6 +149,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
             guard let self = self else { return }
             CarLog.add("Nút \(name)")
             act(self)
+            self.showBar()
         }, for: .touchUpInside)
         bar.addArrangedSubview(key)
         return key
@@ -132,10 +189,8 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
     private func setKeyboard(shown: Bool) {
         keyboard.isHidden = !shown
-        bar.isHidden = shown
-        // Off before on: both at once would conflict.
-        (shown ? webAboveBar : webAboveKeyboard).isActive = false
-        (shown ? webAboveKeyboard : webAboveBar).isActive = true
+        showBar()
+        layoutWeb()
     }
 
     // MARK: Page script (Web/car.js)
@@ -163,10 +218,28 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
             }
         case "state":
             let path = body["path"] as? String ?? ""
-            subsKey.isHidden = body["signedIn"] as? Bool != true
+            let newMode = body["mode"] as? String ?? ""
+            let nowPlaying = body["playing"] as? Bool == true
+            let barMatters = newMode != mode || nowPlaying != isPlaying
+            if newMode != mode { CarLog.add("Trang: \(newMode.isEmpty ? "duyệt" : newMode)") }
+            mode = newMode
+            isPlaying = nowPlaying
+            isSignedIn = body["signedIn"] as? Bool == true
+            hasQualities = body["qualities"] as? Bool == true
+            let captions = body["captions"] as? String ?? ""
+            captionsKey.isSelected = captions == "on"
+            captionsKey.isDimmed = captions.isEmpty
+            listKey.isSelected = mode == "list"
+            updateBar()
+            if barMatters {
+                layoutWeb()
+                showBar()
+            }
             homeKey.isSelected = path == "/"
             subsKey.isSelected = path.hasPrefix("/feed/subscriptions")
             youKey.isSelected = path.hasPrefix("/feed/you") || path.hasPrefix("/feed/library")
+        case "touch":
+            showBar()
         case "log":
             CarLog.add(body["text"] as? String ?? "")
         default:
@@ -268,6 +341,10 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     }
 
     func goBack() {
+        if mode == "list" {
+            run("list") // back to the picture
+            return
+        }
         if webView.canGoBack { webView.goBack() } else { load(CarHub.home) }
     }
 
@@ -280,6 +357,16 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     // The input the keyboard was open for is gone with its page.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         hideKeyboard()
+    }
+
+    /// The bar must not stay away over a page that no longer speaks to us.
+    private func leaveVideo() {
+        guard mode != "" else { return }
+        mode = ""
+        isPlaying = false
+        updateBar()
+        layoutWeb()
+        showBar()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -305,6 +392,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         CarLog.add("Tiến trình web bị iOS tắt, tải lại")
         CarHealth.shared.webKills += 1
         hideKeyboard()
+        leaveVideo()
         webView.reload()
     }
 
