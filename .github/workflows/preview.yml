@@ -1,0 +1,48 @@
+name: Preview
+
+# Pictures of the car screen at the sizes other cars have, from the app's own preview screen in
+# the iOS Simulator. Separate from Build: a slow or red run here never holds up the .tipa.
+# Only for commits with [preview] in the message: macOS minutes are dear in a private repo.
+on:
+  push:
+    branches: [app]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[preview]')
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      # Returns at once; the simulators go on booting during the build.
+      - name: Start the simulators
+        run: python3 ci/preview.py boot
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      # No signing, so Config/Tabno.entitlements plays no part: ldid adds it to the .tipa only.
+      - name: Build for the Simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project Tabno.xcodeproj -scheme Tabno \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+      - name: Take the pictures
+        timeout-minutes: 15
+        run: python3 ci/preview.py shoot build/Build/Products/Debug-iphonesimulator/Tabno.app
+      - name: Join them into one picture
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pillow
+          "$RUNNER_TEMP/venv/bin/python" ci/preview.py sheet
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Preview
+          path: preview/
+          if-no-files-found: warn
