@@ -2,7 +2,8 @@ import AVFoundation
 import Speech
 
 /// Listens for a search in Vietnamese: a driver cannot type. The car's microphone when CarPlay is
-/// connected, by the audio route. Apple's recognizer needs a network for Vietnamese on older phones.
+/// connected, by the audio route. The sound goes to YouTube's own voice search (Web/voice.js), which
+/// is better at Vietnamese; Apple's recognizer listens too and steps in where YouTube's fails.
 @MainActor
 final class VoiceSearch {
     enum Event {
@@ -10,12 +11,14 @@ final class VoiceSearch {
         case listening
         case heard(String)
         case done(String)
+        case answered // YouTube's page opens the results itself
         case failed(String)
     }
 
     private static let firstWord: TimeInterval = 7 // to begin speaking
     private static let pause: TimeInterval = 1.5 // of silence, and the search starts
     private static let longest: TimeInterval = 15
+    private static let youTubeAnswer: TimeInterval = 14
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "vi-VN"))
     private var engine: AVAudioEngine?
@@ -28,6 +31,8 @@ final class VoiceSearch {
     private var began = Date()
     /// Counts the searches, so that late answers to an earlier one are ignored.
     private var turn = 0
+    private var youTubeListens = false
+    private var onSound: ((String) -> Void)?
 
     var isListening: Bool { report != nil }
 
@@ -35,16 +40,20 @@ final class VoiceSearch {
     static func askPermission(_ done: @escaping (Bool) -> Void = { _ in }) {
         SFSpeechRecognizer.requestAuthorization { speech in
             AVAudioSession.sharedInstance().requestRecordPermission { microphone in
-                DispatchQueue.main.async { done(speech == .authorized && microphone) }
+                if speech != .authorized { DispatchQueue.main.async { CarLog.add("Giọng nói: chưa cho phép nhận giọng của Apple") } }
+                DispatchQueue.main.async { done(microphone) }
             }
         }
     }
 
-    func start(_ report: @escaping (Event) -> Void) {
+    /// With `youTube`, onSound gets what Web/voice.js wants.
+    func start(youTube: Bool, onSound: @escaping (String) -> Void, _ report: @escaping (Event) -> Void) {
         guard !isListening else { return }
         turn += 1
         let turn = self.turn
         self.report = report
+        self.onSound = onSound
+        youTubeListens = youTube
         heard = ""
         report(.opening)
         Self.askPermission { [weak self] allowed in
@@ -52,9 +61,26 @@ final class VoiceSearch {
             if allowed {
                 self.listen(turn)
             } else {
-                self.fail("Cho phép Tabno dùng micro và nhận giọng nói trong Cài đặt trên điện thoại")
+                self.fail("Cho phép Tabno dùng micro trong Cài đặt trên điện thoại")
             }
         }
+    }
+
+    // MARK: What YouTube's page says
+
+    func youTubeHeard(_ text: String) {
+        if isListening, youTubeListens { report?(.heard(text)) }
+    }
+
+    func youTubeAnswered() {
+        if isListening, youTubeListens { end(.answered) }
+    }
+
+    func youTubeFailed() {
+        guard isListening, youTubeListens else { return }
+        CarLog.add("Giọng nói: YouTube không nhận được, dùng Apple")
+        youTubeListens = false
+        finish(turn, after: heard.isEmpty ? 2 : 0)
     }
 
     func cancel() {
@@ -63,7 +89,10 @@ final class VoiceSearch {
     }
 
     private func listen(_ turn: Int) {
-        guard let recognizer = recognizer, recognizer.isAvailable else {
+        let apple = recognizer.flatMap {
+            $0.isAvailable && SFSpeechRecognizer.authorizationStatus() == .authorized ? $0 : nil
+        }
+        guard youTubeListens || apple != nil else {
             fail("Chưa nhận được giọng nói, kiểm tra mạng")
             return
         }
@@ -95,13 +124,13 @@ final class VoiceSearch {
         CarLog.add("Giọng nói: nghe bằng \(input?.portType.rawValue ?? "?")")
         began = Date()
         report?(.listening)
-        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+        task = apple?.recognitionTask(with: request) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
             let isFinal = result?.isFinal == true
             let problem = error?.localizedDescription
             DispatchQueue.main.async { self?.received(turn, text, isFinal, problem) }
         }
-        finish(turn, after: Self.firstWord)
+        finish(turn, after: youTubeListens ? Self.youTubeAnswer : Self.firstWord)
     }
 
     /// False after telling that it failed.
@@ -112,7 +141,13 @@ final class VoiceSearch {
             fail("Không thấy micro")
             return false
         }
-        Self.feed(request, from: engine.inputNode)
+        let turn = self.turn
+        Self.feed(request, from: engine.inputNode, youTubeListens ? VoicePCM() : nil) { [weak self] sound in
+            DispatchQueue.main.async {
+                guard let self = self, self.turn == turn, self.isListening, self.youTubeListens else { return }
+                self.onSound?(sound)
+            }
+        }
         engine.prepare()
         do {
             try engine.start()
@@ -135,21 +170,26 @@ final class VoiceSearch {
     /// Outside the main actor: the tap is called on an audio thread. No format given: one that no
     /// longer fits the route would crash.
     private nonisolated static func feed(
-        _ request: SFSpeechAudioBufferRecognitionRequest, from input: AVAudioInputNode
+        _ request: SFSpeechAudioBufferRecognitionRequest, from input: AVAudioInputNode,
+        _ pcm: VoicePCM?, _ onSound: @escaping (String) -> Void
     ) {
-        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, _ in request.append(buffer) }
+        input.installTap(onBus: 0, bufferSize: 4800, format: nil) { buffer, _ in
+            request.append(buffer)
+            if let sound = pcm?.base64(buffer) { onSound(sound) }
+        }
     }
 
     private func received(_ turn: Int, _ text: String?, _ isFinal: Bool, _ problem: String?) {
         guard self.turn == turn, isListening else { return }
         if let text = text, !text.isEmpty, text != heard {
             heard = text
+            if youTubeListens { return } // kept for when YouTube fails
             report?(.heard(text))
             let left = Self.longest - Date().timeIntervalSince(began)
             finish(turn, after: max(0, min(Self.pause, left)))
         }
         if let problem = problem { CarLog.add("Giọng nói, lỗi: \(problem)") }
-        if isFinal || problem != nil { finish(turn, after: 0) }
+        if !youTubeListens, isFinal || problem != nil { finish(turn, after: 0) }
     }
 
     private func finish(_ turn: Int, after delay: TimeInterval) {

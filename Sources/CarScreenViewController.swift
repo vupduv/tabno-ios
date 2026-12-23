@@ -232,7 +232,18 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         voiceTurn += 1
         let turn = voiceTurn
         run("hush") // the microphone would hear the video
-        voice.start { [weak self] event in
+        voicePanel.show("Đang mở micro…")
+        webView.evaluateJavaScript("!!(window.__tabnoVoice && __tabnoVoice.start())") { [weak self] result, _ in
+            guard let self = self, self.voiceTurn == turn else { return }
+            self.listen(turn, youTube: result as? Bool == true)
+        }
+    }
+
+    private func listen(_ turn: Int, youTube: Bool) {
+        CarLog.add("Giọng nói: \(youTube ? "YouTube nghe" : "Apple nghe")")
+        voice.start(youTube: youTube, onSound: { [weak self] sound in
+            self?.webView.evaluateJavaScript("window.__tabnoVoice && __tabnoVoice.feed('\(sound)')")
+        }) { [weak self] event in
             guard let self = self else { return }
             switch event {
             case .opening:
@@ -243,9 +254,14 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
                 self.voicePanel.show(text)
             case .done(let text):
                 self.voicePanel.show(text)
-                CarLog.add("Tìm bằng giọng nói (\(text.count) ký tự)")
-                self.search(text)
+                CarLog.add("Tìm bằng giọng nói của Apple (\(text.count) ký tự)")
+                self.stopYouTubeVoice()
+                // Its way back in the page's history first, or it takes the results away.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.search(text) }
                 self.closeVoice(turn, after: 1, resume: false)
+            case .answered:
+                CarLog.add("Tìm bằng giọng nói của YouTube")
+                self.closeVoice(turn, after: 0.8, resume: false)
             case .failed(let reason):
                 self.voicePanel.show(reason, isError: true)
                 self.closeVoice(turn, after: 3, resume: true)
@@ -265,7 +281,14 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         voiceTurn += 1
         voicePanel.isHidden = true
         voice.cancel()
-        if resume { run("unhush") }
+        if resume {
+            stopYouTubeVoice()
+            run("unhush")
+        }
+    }
+
+    private func stopYouTubeVoice() {
+        webView.evaluateJavaScript("window.__tabnoVoice && __tabnoVoice.stop()")
     }
 
     private func search(_ text: String) {
@@ -281,12 +304,14 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     private func makeUserContent() -> WKUserContentController {
         let content = WKUserContentController()
         content.add(PageMessages(self), name: "tabno")
-        if let url = Bundle.main.url(forResource: "car", withExtension: "js"),
-            let source = try? String(contentsOf: url, encoding: .utf8) {
-            content.addUserScript(
-                WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        } else {
-            CarLog.add("Thiếu car.js trong app")
+        for name in ["car", "voice"] {
+            if let url = Bundle.main.url(forResource: name, withExtension: "js"),
+                let source = try? String(contentsOf: url, encoding: .utf8) {
+                content.addUserScript(
+                    WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            } else {
+                CarLog.add("Thiếu \(name).js trong app")
+            }
         }
         return content
     }
@@ -321,6 +346,13 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
             homeKey.isSelected = path == "/"
             subsKey.isSelected = path.hasPrefix("/feed/subscriptions")
             youKey.isSelected = path.hasPrefix("/feed/you") || path.hasPrefix("/feed/library")
+        case "voice":
+            switch body["state"] as? String {
+            case "heard": voice.youTubeHeard(body["text"] as? String ?? "")
+            case "done": voice.youTubeAnswered()
+            case "failed", "closed": voice.youTubeFailed()
+            default: break
+            }
         case "touch":
             showBar()
         case "log":
@@ -432,6 +464,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     }
 
     func stop() {
+        if voice.isListening { stopYouTubeVoice() }
         closeVoice(resume: false) // or the microphone stays open with the car gone
         webView.stopLoading()
     }

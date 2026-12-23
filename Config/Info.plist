@@ -23,9 +23,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Để tìm video bằng giọng nói khi đang lái, không phải gõ.</string>
+	<string>Để tìm video bằng giọng nói khi đang lái, không phải gõ. Âm thanh được gửi cho YouTube (Google) để nhận dạng.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Để đổi lời nói thành từ khoá tìm video. Âm thanh được gửi cho Apple để nhận dạng.</string>
+	<string>Để đổi lời nói thành từ khoá tìm video. Âm thanh được gửi cho Apple để nhận dạng khi YouTube không nghe được.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
