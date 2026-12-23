@@ -8,7 +8,7 @@ Cập nhật 2026-12-23. Đã cài TrollStore + hai app thử lên iPhone 7 và 
 - **Chốt đi theo cách "cửa sổ"**: trên EK95 nó vừa hiện hình, vừa nhận chạm trực tiếp, vừa phát được video YouTube (câu 1, 2, 4). Cách "bản đồ" cũng hiện hình nhưng không nhận chạm trực tiếp, để dự phòng.
 - App **không bị hệ thống khóa khi xe đang chạy** (thử ở 36 km/h vẫn hiện và chạy) — tiện dùng, nhưng kỷ luật chỉ-xem-khi-đỗ là do người dùng tự giữ.
 - **Bản thật v1 (nhánh `app`) đã có và chạy trên EK95**: một app "Tabno" mở thẳng YouTube, có nút Back/Home/Tải lại trên màn xe, điều hướng + phát video OK, và **giữ phát khi khoá máy** (câu 5 — xong, nhờ bật audio session liên tục).
-- **Việc còn lại cho bản thật:** (1) nhập tìm kiếm ngay trên màn xe — hiện tạm nhập trên điện thoại vì CarPlay không hiện bàn phím cho cửa sổ kiểu này (hướng: tự dựng bàn phím bơm phím vào web bằng JS như CarTube); (2) kiểm âm thanh khi nối loa thật (câu 6); (3) dọn UI (thanh nút đè nhẹ lên tab dưới của YouTube) và xem JS Tabno Android dùng lại được gì.
+- **Việc còn lại cho bản thật:** (1) nhập tìm kiếm ngay trên màn xe — hiện tạm nhập trên điện thoại vì CarPlay không hiện bàn phím cho cửa sổ kiểu này (hướng: tự dựng bàn phím bơm phím vào web bằng JS như CarTube); (2) kiểm âm thanh khi nối loa thật (câu 6); (3) dọn UI (thanh nút đè nhẹ lên tab dưới của YouTube); phần JS Tabno Android dùng lại được đã rà xong, xem [android-js-reuse.md](android-js-reuse.md).
 - iPhone SE 2 (iOS 18.3.2) làm sau, vì phải jailbreak bằng Dopamine.
 - Không có cách nào dùng chung cho iPhone đời mới chạy iOS mới. Đây là giới hạn lớn nhất khi chia sẻ cho người thân.
 
