@@ -344,7 +344,33 @@
 			var p = player();
 			if (p && typeof p.setInternalSize === 'function') try { p.setInternalSize(); } catch (err) { }
 		}
+		showState(now);
 		return now;
+	}
+
+	// What the picture itself does not tell: that it is still loading, or why there is none. YouTube says the latter on
+	// its own page, which is out of sight.
+	function trouble() {
+		var p = player(), v = mainVideo();
+		if (!p) return '';
+		if (failed()) {
+			var e = p.querySelector('.ytp-error-content-wrap-reason');
+			return (e ? e.textContent : '').split(/\s*\(|\s*Tìm hiểu thêm/)[0].trim() || 'Video này bị lỗi';
+		}
+		var r = call(p, 'getPlayerResponse'), is = r && r.playabilityStatus;
+		if (!is || !is.status || is.status === 'OK' || (v && v.currentTime > 0)) return '';
+		return is.reason || 'Không phát được video này';
+	}
+	function showState(now) {
+		var root = document.documentElement, p = player(), v = mainVideo();
+		var note = now === 'video' ? trouble() : '';
+		if (!note) root.removeAttribute('data-tabno-note');
+		else if (root.getAttribute('data-tabno-note') !== note) root.setAttribute('data-tabno-note', note);
+		var state = p && call(p, 'getPlayerState'); // 2: paused, 5: waits for a tap
+		root.classList.toggle('tabno-wait', now === 'video' && !note &&
+			(!v || (!v.ended && v.readyState < 3 && state !== 2 && state !== 5)));
+		root.classList.toggle('tabno-paused', !!v && v.paused);
+		root.classList.toggle('tabno-live', !!(p && (call(p, 'getVideoData') || {}).isLive));
 	}
 
 	var bubble = null, bubbleTimer = 0;
@@ -401,14 +427,18 @@
 		say('Chất lượng: ' + QUALITIES[quality]);
 	}
 
-	// A mix or playlist has its list in a panel of its own, which may be closed or not built yet.
+	// A mix or playlist has its list in a panel of its own, which may be closed or not built yet. Until it is there the
+	// related videos are kept back; after a while they are better than nothing.
+	var PLAYING_ROW = 'html.tabno-list .engagement-panel-playlist ytm-playlist-panel-video-renderer' +
+		':is([aria-selected="true"],.ytmPlaylistPanelVideoRendererV2Selected,[selected],.selected)';
 	function openPanel(id, tries) {
-		if (listFor !== id || tries > 12) return;
 		var rows = document.querySelector('.engagement-panel-playlist .engagement-panel-content-wrapper');
 		var entry = document.querySelector('ytm-playlist-panel-entry-point.entry-point-showing');
-		var now = document.querySelector('.engagement-panel-playlist ytm-playlist-panel-video-renderer[selected],' +
-			'.engagement-panel-playlist ytm-playlist-panel-video-renderer.selected');
-		if (now && now.getBoundingClientRect().height > 0) {
+		var now = document.querySelector(PLAYING_ROW), there = !!now && now.getBoundingClientRect().height > 0;
+		var wanted = listFor === id && tries <= 25;
+		document.documentElement.classList.toggle('tabno-panel', wanted && !there && !!entry && tries <= 12);
+		if (!wanted) return;
+		if (there) {
 			now.scrollIntoView({ block: 'start' });
 			return;
 		}
@@ -429,7 +459,32 @@
 	if (YT) document.addEventListener('touchstart', function () {
 		if (document.documentElement.classList.contains('tabno-video')) post({ type: 'touch' });
 	}, { capture: true, passive: true });
-	if (YT) ['loadedmetadata', 'resize'].forEach(function (type) {
+	// After an ad before the video YouTube may never build its buttons over the picture. A tap then pauses and plays.
+	function noButtons() {
+		var p = player(), box = document.querySelector('#player-control-container');
+		if (!p || !box || !mainVideo() || p.classList.contains('ad-showing') || trouble()) return false;
+		return !box.querySelector('.player-control-play-pause-icon') || getComputedStyle(box).display === 'none';
+	}
+	var tapAt = null;
+	if (YT) document.addEventListener('touchstart', function (ev) {
+		var t = ev.touches[0], on = ev.target.closest && ev.target.closest('#player-container-id');
+		tapAt = on && ev.touches.length === 1 && document.documentElement.classList.contains('tabno-video') && noButtons() ?
+			{ x: t.clientX, y: t.clientY, id: videoId() } : null;
+	}, { capture: true, passive: true });
+	if (YT) document.addEventListener('touchend', function (ev) {
+		var from = tapAt, t = ev.changedTouches[0];
+		tapAt = null;
+		if (!from || Math.abs(t.clientX - from.x) > 10 || Math.abs(t.clientY - from.y) > 10) return;
+		var was = call(player(), 'getPlayerState');
+		setTimeout(function () {
+			var p = player(), state = p && call(p, 'getPlayerState');
+			// Not if YouTube has answered the tap by itself, with its buttons or without.
+			if (!noButtons() || from.id !== videoId() || state !== was || (state !== 1 && state !== 2)) return;
+			call(p, state === 1 ? 'pauseVideo' : 'playVideo');
+			say(state === 1 ? 'Tạm dừng' : 'Phát tiếp');
+		}, 500);
+	}, { capture: true, passive: true });
+	if (YT) ['loadedmetadata', 'resize', 'play', 'pause', 'waiting', 'playing', 'seeking', 'seeked', 'ended'].forEach(function (type) {
 		document.addEventListener(type, function (ev) { if (ev.target === mainVideo()) mode(); }, true);
 	});
 
@@ -549,6 +604,11 @@
 	// ---------------------------------------------------------------- looks
 
 	var BAR = 56;             // the app's bar over the picture: 44 pt, more in a page that is scaled down
+	// A white icon of 24x24: YouTube's own come over the network, late or never.
+	function icon(path) {
+		return 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+			'<path fill="#fff" d="' + path + '"/></svg>') + '")';
+	}
 	var css = document.createElement('style');
 	css.textContent =
 		'*,*::before,*::after{-webkit-tap-highlight-color:transparent !important}' + (!YT ? '' :
@@ -571,55 +631,118 @@
 		'html.tabno-cover #movie_player video.html5-main-video{object-fit:cover !important}' +
 		// Not object-fit:fill: the iPhone's player leaves the picture as it was.
 		'html.tabno-stretch #movie_player video.html5-main-video{transform:var(--tabno-stretch) !important;transform-origin:50% 50% !important}' +
-		'html.tabno-video .ytBigboardStoryboardHost,html.tabno-video .ytp-unmute{display:none !important}' +
-		'html.tabno-video .player-controls-background-container,html.tabno-video .player-controls-background{height:100vh !important}' +
-		// An ad's skip button: above the bar, and high enough for a finger.
-		'html.tabno-video .ytp-ad-skip-button-container{bottom:' + (BAR + 8) + 'px !important}' +
-		'html.tabno-video .ytp-ad-skip-button-modern{height:48px !important;padding:0 20px !important}' +
-		// Captions make room while the app's bar is there.
-		'html.tabno-video.tabno-bar #ytp-caption-window-container{transform:translateY(-' + BAR + 'px)}' +
-		// YouTube's buttons over the picture end above the app's bar; those the bar has are not there twice.
-		'html.tabno-video #player-control-overlay{top:0 !important;height:calc(100vh - ' + BAR + 'px) !important}' +
-		'html.tabno-video .player-controls-top,html.tabno-video .player-controls-bottom-right,' +
-		'html.tabno-video #player-endscreen-container,html.tabno-video #player-cinematics-container,' +
-		'html.tabno-video #player-thumbnail-overlay{display:none !important}' +
-		// What to play next: only that, from edge to edge.
+		// Still loading: a ring around the place of the play button, not for the blink of a seek. And why there is no picture.
+		'@keyframes tabno-turn{to{transform:rotate(360deg)}}@keyframes tabno-show{from{opacity:0}}' +
+		'html.tabno-wait::before{content:"";position:fixed;left:calc(50vw - 40px);top:calc(50vh - 40px);width:80px;height:80px;box-sizing:border-box;' +
+		'border:3px solid rgba(255,255,255,.2);border-top-color:#fff;border-radius:50%;z-index:20;pointer-events:none;' +
+		'animation:tabno-turn 1s linear infinite,tabno-show .15s .5s backwards}' +
+		'html[data-tabno-note]::after{content:attr(data-tabno-note);position:fixed;top:0;left:0;right:0;height:calc(100vh - ' + BAR + 'px);' +
+		'box-sizing:border-box;padding:0 24px;display:flex;align-items:center;justify-content:center;text-align:center;color:#fff;' +
+		'font:600 17px/24px -apple-system,sans-serif;z-index:20;pointer-events:none}' +
+		// Not display:none: see failed().
+		'html.tabno-video #movie_player .ytp-error{opacity:0 !important}' +
+		'html.tabno-video :is(.ytBigboardStoryboardHost,.ytp-unmute,.ytp-spinner,.player-controls-spinner,' +
+		'player-user-edu-tooltip,ytw-player-seek-overlay,.ytPlayerProgressBarHeatseekerContainer,.ytp-paid-content-overlay,.ytp-ce-element,' +
+		'.iv-branding,.annotation,.ytp-cards-teaser,.ytp-suggested-action){display:none !important}' +
+		// An ad: its skip button above the bar and high enough for a finger, that it is one at the left, nothing else.
+		'html.tabno-video :is(.ytp-ad-player-overlay-top-bar-gradients,.ytp-ad-player-overlay-layout__player-card-container,.ytp-ad-avatar-lockup-card,.ytp-ad-preview-image,' +
+		'.ytp-ad-preview-image-modern){display:none !important}' +
+		'html.tabno-video :is(.ytp-ad-skip-button-container,.ytp-skip-ad-button,.ytp-ad-preview-container,.ytp-preview-ad){' +
+		'bottom:' + (BAR + 8) + 'px !important;right:12px !important;margin:0 !important}' +
+		'html.tabno-video :is(.ytp-ad-skip-button-modern,.ytp-skip-ad-button){display:flex !important;align-items:center !important;height:48px !important;padding:0 20px !important;' +
+		'border:0 !important;border-radius:10px !important;background:#272727 !important;color:#fff !important;opacity:1 !important;' +
+		'font:600 17px/48px -apple-system,sans-serif !important}' +
+		'html.tabno-video .ytp-ad-skip-button-icon-modern{display:flex !important;margin:0 0 0 6px !important}' +
+		'html.tabno-video :is(.ytp-skip-ad-button__text,.ytp-ad-skip-button-text){font:inherit !important;color:inherit !important}' +
+		'html.tabno-video :is(.ytp-ad-player-overlay-instream-info,.ytp-ad-player-overlay-layout__ad-info-container){left:12px !important;bottom:' + (BAR + 18) + 'px !important}' +
+		// Captions: one dark box of two lines at most, the last two. On top while the app's bar and YouTube's buttons are there,
+		// if the window is too low for all of them.
+		'html.tabno-video #ytp-caption-window-container{top:0 !important;left:12px !important;width:calc(100% - 24px) !important;height:100% !important;' +
+		'box-sizing:border-box;padding:12px 0;display:flex !important;flex-direction:column;justify-content:flex-end;align-items:center}' +
+		'html.tabno-video.tabno-bar #ytp-caption-window-container{padding-bottom:' + (BAR + 26) + 'px}' +
+		'html.tabno-video .caption-window{position:static !important;width:auto !important;max-width:100%;height:auto !important;margin:0 !important;' +
+		'border:0 !important;padding:0 !important;transform:none !important;background:none !important;pointer-events:none !important}' +
+		'html.tabno-video .captions-text{display:flex !important;flex-direction:column;justify-content:flex-end;box-sizing:border-box;' +
+		'max-height:calc(2.6em + 8px);padding:4px 10px;border-radius:8px;overflow:hidden;background:rgba(15,15,15,.75);' +
+		'font:600 calc(9px + 2.4vw)/1.3 -apple-system,sans-serif !important}' +
+		'html.tabno-video .captions-text:empty{display:none !important}' +
+		'html.tabno-video .caption-visual-line{flex:none;display:block !important}' +
+		'html.tabno-video .ytp-caption-segment{display:inline !important;padding:0 !important;background:none !important;color:#fff !important;' +
+		'font:inherit !important;text-shadow:none !important}' +
+		'@media (max-height:320px),(max-height:360px) and (min-width:500px){' +
+		'html.tabno-video.tabno-bar #ytp-caption-window-container{justify-content:flex-start}}' +
+		// YouTube's buttons over the picture: previous, play and next in the middle, the time right above the app's bar.
+		'html.tabno-video #player-control-overlay{top:0 !important;height:100vh !important}' +
+		'html.tabno-video :is(.player-controls-top,.player-controls-bottom-right,#player-endscreen-container,#player-cinematics-container,' +
+		'#player-thumbnail-overlay){display:none !important}' +
+		'html.tabno-video .player-controls-background{background:linear-gradient(transparent calc(100% - 150px),rgba(0,0,0,.6)) !important}' +
+		'html.tabno-video .player-controls-middle .icon-button{width:56px !important;height:56px !important;margin:0 !important;padding:0 !important;' +
+		'border-radius:50% !important;background:rgba(15,15,15,.6) center/32px no-repeat !important;background-image:' +
+		icon('M7 6h2v12H7zm3.5 6 7.5 6V6z') + ' !important}' +
+		'html.tabno-video .player-controls-middle-core-buttons>:last-child .icon-button{background-image:' + icon('M6 18l7.5-6L6 6zM15 6h2v12h-2z') + ' !important}' +
+		'html.tabno-video .player-controls-middle .icon-button.player-control-play-pause-icon{width:72px !important;height:72px !important;margin:0 28px !important;' +
+		'background-size:44px !important;background-image:' + icon('M6.5 5h4v14h-4zm7 0h4v14h-4z') + ' !important}' +
+		'html.tabno-paused .player-controls-middle .icon-button.player-control-play-pause-icon.player-control-play-pause-icon{background-image:' +
+		icon('M8 5v14l11-7z') + ' !important}' +
+		'html.tabno-video .player-controls-middle .icon-button:active{background-color:#3f3f3f !important}' +
+		'html.tabno-video .player-controls-middle .icon-button>*{visibility:hidden !important}' +
+		'html.tabno-video .player-controls-middle .icon-disable{opacity:.35 !important}' +
+		// The time that passed, the line, how long it is. The line takes touches 22 px up and down.
+		'html.tabno-video .watch-page-progress-bar{left:72px !important;right:72px !important;bottom:44px !important;height:44px !important}' +
+		'html.tabno-live .watch-page-progress-bar.watch-page-progress-bar{left:124px !important;right:16px !important}' +
+		// While a finger is on the line: only the time it would go to, large.
+		'html.tabno-video :is(yt-player-storyboard,.ytPlayerStoryboardHost,.ytPlayerStoryboardMetadata){position:static !important;transform:none !important;background:none !important}' +
+		'html.tabno-video .ytPlayerStoryboardHost>:not(.ytPlayerStoryboardMetadata),html.tabno-video .ytPlayerStoryboardMetadata>:not(.ytPlayerStoryboardTimestamp){display:none !important}' +
+		'html.tabno-video .ytPlayerStoryboardTimestamp{position:fixed !important;left:0 !important;right:0 !important;top:calc(50vh - 24px) !important;margin:0 auto !important;' +
+		'width:120px !important;padding:0 !important;border-radius:10px;background:#272727 !important;color:#fff !important;text-align:center !important;' +
+		'font:600 24px/48px -apple-system,sans-serif !important}' +
+		'html.tabno-video .ytProgressBarLineProgressBarLine{height:4px !important;border-radius:2px;overflow:hidden}' +
+		'html.tabno-video :is(.ytProgressBarLineProgressBarPlayed,.ytProgressBarPlayheadProgressBarPlayheadDot){background:#ff453a !important}' +
+		'html.tabno-video .ytProgressBarPlayheadProgressBarPlayheadDot{width:16px !important;height:16px !important}' +
+		'html.tabno-video .player-controls-bottom-left{left:12px !important;right:12px !important;bottom:44px !important;height:44px !important;' +
+		'pointer-events:none !important}' +
+		'html.tabno-video :is(.ytwPlayerTimeDisplayHost,.ytwPlayerTimeDisplayTimeChunks,.ytwPlayerTimeDisplayTimeChunks>div){' +
+		'flex:1 1 auto;display:flex !important;justify-content:space-between;margin:0 !important;padding:0 !important;background:none !important;' +
+		'color:#fff !important;font:600 14px/18px -apple-system,sans-serif !important;font-variant-numeric:tabular-nums !important;text-shadow:none !important}' +
+		'html.tabno-video :is(.ytwPlayerTimeDisplayTimeDelimiter,.ytwPlayerTimeDisplayChapterText,.ytwPlayerTimeDisplayPlayerBarButton){display:none !important}' +
+		'html.tabno-video .ytwPlayerTimeDisplayTimeSecond{opacity:1 !important}' +
+		// What to play next: only that, from edge to edge; its rows are those of browseLooks.
 		'html.tabno-list #player-container-id{position:fixed !important;top:0 !important;opacity:0 !important;pointer-events:none !important}' +
 		// Its buttons turn touches on for themselves while they show: they would lie, unseen, over the first video.
 		'html.tabno-list #player-container-id *{pointer-events:none !important}' +
-		'html.tabno-list #header-bar,html.tabno-list .mobile-topbar-header-background,html.tabno-list .player-placeholder,' +
-		'html.tabno-list ytm-single-column-watch-next-results-renderer>:not(.related-items-container),' +
-		'html.tabno-list ytm-playlist-panel-entry-point,html.tabno-list .engagement-panel-playlist .engagement-panel-section-list-header-wrapper,' +
-		'html.tabno-list .engagement-panel-playlist ytw-scrim{display:none !important}' +
+		'html.tabno-list :is(.mobile-topbar-header-background,.player-placeholder,ytm-playlist-panel-entry-point,' +
+		'ytm-single-column-watch-next-results-renderer>:not(.related-items-container),' +
+		'.engagement-panel-playlist .engagement-panel-section-list-header-wrapper,.engagement-panel-playlist ytw-scrim,' +
+		'.related-items-container ytm-shelf-renderer,.related-items-container ytm-rich-section-renderer,' +
+		'.related-items-container ytm-related-chip-cloud-renderer){display:none !important}' +
+		'html.tabno-panel .related-items-container{visibility:hidden !important}' +
 		'html.tabno-list ytm-app{padding-top:0 !important}' +
 		'html.tabno-list ytm-engagement-panel{position:fixed !important;top:0 !important;bottom:0 !important;left:0 !important;' +
 		'right:0 !important;height:auto !important;overflow-y:auto !important;transform:none !important}' +
-		// Rows, two across where there is room, whatever the window's shape: YouTube's own layout gives one video a screen
-		// in a square window, and a narrow column at the right of a wide one.
+		'html.tabno-list ytm-engagement-panel::-webkit-scrollbar{display:none}' +
+		'html.tabno-list :is(.engagement-panel-playlist,.engagement-panel-playlist .engagement-panel-section-list-background,' +
+		'.engagement-panel-playlist .engagement-panel-container){background:#0f0f0f !important;border-radius:0 !important}' +
+		// Whatever the window's shape: YouTube's own layout has a narrow column at the right of a wide one.
 		'html.tabno-list .related-items-container{width:auto !important;max-width:none !important;margin:0 !important;' +
 		'padding:0 !important;float:none !important;position:static !important}' +
-		'html.tabno-list ytm-single-column-watch-next-results-renderer,html.tabno-list ytm-watch,html.tabno-list #app,' +
-		'html.tabno-list .page-container{display:block !important;padding:0 !important;margin:0 !important;max-width:none !important}' +
-		'html.tabno-list .related-items-container ytm-media-item{display:flex !important;min-width:0 !important;margin-top:0 !important}' +
-		'html.tabno-list .related-items-container .media-item-thumbnail-container{flex:0 0 160px !important;width:160px !important}' +
-		'html.tabno-list .related-items-container .video-thumbnail-container-large{width:160px !important;height:90px !important;padding:0 !important}' +
-		'html.tabno-list .related-items-container .media-item-details{flex:1 1 auto !important;min-width:0 !important;margin:0 0 0 12px !important}' +
-		'html.tabno-list .related-items-container .media-channel,' +
-		'html.tabno-list .related-items-container ytm-bottom-sheet-renderer.media-item-menu{display:none !important}' +
-		'html.tabno-list .related-items-container ytm-video-with-context-renderer{margin:0 !important;padding:10px !important}' +
-		'@media (min-width:700px){html.tabno-list .related-items-container lazy-list{display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr)) !important}}' +
-		'#tabno-bubble{position:fixed;left:50%;top:16px;transform:translateX(-50%);max-width:90vw;padding:8px 16px;border-radius:20px;' +
-		'background:rgba(0,0,0,.8);color:#fff;font:600 18px -apple-system,sans-serif;white-space:nowrap;opacity:0;' +
-		'transition:opacity .2s;pointer-events:none;z-index:2147483647}' +
+		'html.tabno-list :is(ytm-single-column-watch-next-results-renderer,ytm-watch,#app,.page-container){' +
+		'display:block !important;padding:0 !important;margin:0 !important;max-width:none !important}' +
+		'html.tabno-list ytm-playlist-panel-video-renderer{background:none !important}' +
+		PLAYING_ROW + PLAYING_ROW.slice(PLAYING_ROW.indexOf(':is(')) + '{background:#272727 !important}' +
+		PLAYING_ROW + ' .YtmCompactMediaItemHeadline{color:#ff453a !important}' +
+		PLAYING_ROW + ' .YtmCompactMediaItemHeadline *{color:inherit !important}' +
+		'#tabno-bubble{position:fixed;left:50%;top:12px;transform:translateX(-50%);box-sizing:border-box;max-width:calc(100vw - 24px);padding:9px 16px;' +
+		'border-radius:10px;background:#272727;color:#fff;font:600 17px/22px -apple-system,sans-serif;white-space:nowrap;overflow:hidden;' +
+		'text-overflow:ellipsis;opacity:0;transition:opacity .15s;pointer-events:none;z-index:2147483647}' +
 		// The home page's filter chips, and the room they leave: not on a low screen (see lowScreen).
 		'html.tabno-low ytm-feed-filter-chip-bar-renderer{display:none !important}' +
 		'html.tabno-low .rich-grid-renderer-header{margin-bottom:0 !important}') + (YT ? browseLooks() + searchLooks() + dialogLooks() : signInLooks());
 
-	// The pages one looks through (home, results, channel, playlist, "Bạn"): videos in rows, picture left, words right,
-	// the same as in the list of what plays next. YouTube builds a row in three ways: ytm-media-item, YtmCompactMediaItem
+	// The pages one looks through (home, results, channel, playlist, "Bạn") and what plays next: videos in rows, picture left,
+	// words right. YouTube builds a row in three ways: ytm-media-item, YtmCompactMediaItem
 	// and yt-lockup-view-model. Whatever these rules miss looks as YouTube made it, and still works.
 	function browseLooks() {
-		var IN = ':is(ytm-browse,ytm-search) ';
+		var IN = ':is(ytm-browse,ytm-search,.related-items-container,.engagement-panel-playlist) ';
 		var ROW = IN + ':is(ytm-media-item,.YtmCompactMediaItemHost,.ytLockupViewModelHost,ytm-channel-featured-video-renderer>a)';
 		var PICTURE = IN + ':is(.media-item-thumbnail-container,.YtmCompactMediaItemImage,.ytLockupViewModelContentImage)';
 		var FRAME = IN + ':is(.video-thumbnail-container-large,.video-thumbnail-container-compact,.ytLockupViewModelContentImage yt-thumbnail-view-model)';
@@ -628,7 +751,7 @@
 		var TITLE = IN + ':is(.media-item-headline,.YtmCompactMediaItemHeadline,.ytLockupMetadataViewModelTitle,.YtmChannelFeaturedVideoRendererTitle)';
 		var BYLINE = IN + ':is(ytm-badge-and-byline-renderer,.YtmCompactMediaItemSubhead,.ytLockupMetadataViewModelMetadata yt-content-metadata-view-model)';
 		var GHOST = IN + '.ytmGhostGridViewModel';
-		var LISTS = ':is(.rich-grid-renderer-contents,.rich-shelf-content,ytm-item-section-renderer>lazy-list,ytm-vertical-list-renderer,ytm-ghost-grid-view-model,yt-item-section-renderer>#contents)';
+		var LISTS = ':is(.rich-grid-renderer-contents,.rich-shelf-content,ytm-item-section-renderer>lazy-list,.ytm-playlist-panel-renderer-v2>lazy-list,ytm-vertical-list-renderer,ytm-ghost-grid-view-model,yt-item-section-renderer>#contents)';
 		// The header of a channel and of a playlist; that of "Bạn" has the account in it and stays.
 		var HEAD = ':is(#page-header-portal-channels,ytm-browse>yt-page-header-renderer) ';
 		return 'html{--tabno-w:160px;--tabno-h:90px}' +
@@ -688,7 +811,7 @@
 			IN + '[data-has-subscribe-button=true] .video-thumbnail-img{width:calc(var(--tabno-h) - 10px) !important;height:calc(var(--tabno-h) - 10px) !important}' +
 			// Two across where there is room.
 			IN + ':is(ytm-rich-item-renderer,ytm-video-with-context-renderer,ytm-compact-video-renderer,ytm-compact-playlist-renderer,' +
-			'ytm-compact-radio-renderer,ytm-compact-channel-renderer,ytm-channel-featured-video-renderer,yt-lockup-view-model){display:block !important;width:auto !important;' +
+			'ytm-compact-radio-renderer,ytm-playlist-panel-video-renderer,ytm-compact-channel-renderer,ytm-channel-featured-video-renderer,yt-lockup-view-model){display:block !important;width:auto !important;' +
 			'min-width:0 !important;margin:0 !important;padding:0 !important;border:0 !important}' +
 			IN + LISTS + '{display:block !important;margin:0 !important;padding:0 !important;overflow:visible !important}' +
 			IN + 'yt-item-section-renderer>#contents>*{margin:0 !important;padding:0 !important}' +
