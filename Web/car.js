@@ -5,6 +5,10 @@
 	if (window.__tabno) return;
 	var YT = /(^|\.)youtube\.com$/.test(location.hostname);
 	var HOME = 'https://m.youtube.com/';
+	// The trial of a sharper picture (CarPicture.swift): the page keeps its own player paused and the app shows
+	// YouTube's embedded player over it, with this script in it too.
+	var EMBED = YT && /^\/embed\//.test(location.pathname);
+	var SHARP = YT && !EMBED && window.__tabnoSharp === true;
 	var AFTER_TOUCH = 2000;   // ms after a touch in which a focus counts as asked for
 	var AFTER_CLICK = 350;    // ms from the finger's lift until its click is surely over
 	var SEARCH_WAIT = 5000;   // ms for YouTube's search box to come up
@@ -228,7 +232,10 @@
 		fit: nextFit,
 		cc: toggleCaptions,
 		quality: nextQuality,
-		list: toggleList
+		list: toggleList,
+		next: function () { beside(1); },
+		previous: function () { beside(-1); },
+		playHere: playHere
 	};
 
 	// ---------------------------------------------------------------- the car's next and previous buttons
@@ -251,6 +258,14 @@
 			else if (v) v.currentTime = 0; // the first one: from its beginning
 		}
 	};
+	if (EMBED) TRACK = { // the page below knows which
+		nexttrack: function () { post({ type: 'next' }); },
+		previoustrack: function () {
+			var v = mainVideo();
+			if (v && v.currentTime > 5) v.currentTime = 0;
+			else post({ type: 'previous' });
+		}
+	};
 	var session = YT && navigator.mediaSession, setAction = null, watching = false;
 	if (session && session.setActionHandler) {
 		var proto = Object.getPrototypeOf(session);
@@ -261,7 +276,7 @@
 		};
 	}
 	function trackButtons() {
-		var on = location.pathname === '/watch';
+		var on = EMBED || location.pathname === '/watch';
 		if (!setAction || on === watching) return;
 		watching = on;
 		Object.keys(TRACK).forEach(function (action) {
@@ -280,6 +295,7 @@
 	try { fit = +localStorage.getItem(FIT) % 3 || 0; } catch (err) { }
 
 	function videoId() {
+		if (EMBED) return location.pathname.split('/')[2];
 		return location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') : null;
 	}
 	function fitSuits() {
@@ -390,6 +406,57 @@
 		document.addEventListener(type, function (ev) { if (ev.target === mainVideo()) mode(); }, true);
 	});
 
+	// ---------------------------------------------------------------- the trial of a sharper picture
+
+	var playsHere = null;     // the video the embedded player did not play
+	function pictured() {
+		var id = SHARP ? videoId() : null;
+		return id && id !== playsHere ? id : '';
+	}
+	function hold() {
+		var v = pictured() && mainVideo();
+		if (v && !v.paused) v.pause();
+	}
+	function playHere() {
+		playsHere = videoId();
+		var p = player();
+		if (p) call(p, 'playVideo');
+		tick();
+	}
+	// The mobile player builds its next and previous buttons only once it plays. So by the page's own links: the row
+	// beside the current one in a mix or playlist, or else the first recommendation.
+	function beside(step) {
+		var row = document.querySelector('ytm-playlist-panel-video-renderer[aria-selected=true]');
+		if (row) row = step > 0 ? row.nextElementSibling : row.previousElementSibling;
+		else if (step > 0) row = document.querySelector('.related-items-container ytm-video-with-context-renderer');
+		var a = row && row.querySelector('a[href*="/watch"]');
+		if (a) a.click();
+	}
+	function startAt() {
+		var t = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(new URLSearchParams(location.search).get('t') || '');
+		return t ? (+t[1] || 0) * 3600 + (+t[2] || 0) * 60 + (+t[3] || 0) : 0;
+	}
+	var over = false, gaveUp = false;
+	function watchEmbed() {
+		if (gaveUp) return;
+		// Error 153 and the like have a box of their own.
+		var p = player(), e = document.querySelector('yt-player-interstitial-renderer');
+		if (failed() || (e && e.getClientRects().length)) return giveUp(0);
+		if (!p) return;
+		if (!p.__tabnoError && typeof p.addEventListener === 'function') {
+			p.__tabnoError = true;
+			p.addEventListener('onError', function (code) { giveUp(+code || 0); });
+		}
+		var ended = call(p, 'getPlayerState') === 0 && !p.classList.contains('ad-showing');
+		if (ended && !over) post({ type: 'next' });
+		over = ended;
+	}
+	function giveUp(code) {
+		if (gaveUp) return;
+		gaveUp = true;
+		post({ type: 'failed', code: code });
+	}
+
 	// ---------------------------------------------------------------- a video that broke goes on by itself
 
 	// From Tabno Android's yt_car_gestures.js. First the stream anew, then a fresh page at the same place. A video that
@@ -484,7 +551,7 @@
 
 	if (YT) {
 		setInterval(function () {
-			try { watchVideo(); } catch (err) { }
+			try { EMBED ? watchEmbed() : pictured() || watchVideo(); } catch (err) { }
 		}, 1000);
 		// What failed for want of a network gets its tries back, twice a minute at most.
 		var netAt = 0;
@@ -497,7 +564,8 @@
 		// A fresh /watch page starts muted ("tap to unmute"). In the car the video always has its sound.
 		document.addEventListener('playing', function (ev) {
 			var p = player(), v = ev.target;
-			if (location.pathname !== '/watch' || !p || v !== mainVideo()) return;
+			if (!videoId() || !p || v !== mainVideo()) return;
+			if (pictured()) return hold();
 			if (call(p, 'isMuted')) call(p, 'unMute');
 			if (v.muted) v.muted = false;
 		}, true);
@@ -529,6 +597,10 @@
 		'html.tabno-video #movie_player .html5-video-container{width:100% !important;height:100% !important}' +
 		'html.tabno-video #movie_player video.html5-main-video{left:0 !important;top:0 !important;width:100% !important;' +
 		'height:100% !important;object-fit:contain !important}' +
+		// The embedded player's sharing and suggestions over the picture.
+		'html.tabno-video .fullscreen-action-menu,html.tabno-video .ytFullscreenVideoRecommendationsHost,' +
+		'html.tabno-video .ytmCreatorEndscreenElement,html.tabno-video .ytmCreatorEndscreenScrim,' +
+		'html.tabno-video .ytp-pause-overlay-container,html.tabno-video .ytp-pause-overlay{display:none !important}' +
 		'html.tabno-cover #movie_player video.html5-main-video{object-fit:cover !important}' +
 		'html.tabno-stretch #movie_player video.html5-main-video{object-fit:fill !important}' +
 		// YouTube's buttons over the picture end above the app's bar; those the bar has are not there twice.
@@ -581,10 +653,13 @@
 		var known = window.ytcfg && ytcfg.get && ytcfg.get('LOGGED_IN');
 		var now = mode(), p = now && player();
 		if (now && qualities().length) manyQualities = true;
+		hold();
+		var v = EMBED && mainVideo();
 		var state = {
 			type: 'state', path: location.pathname, mode: now,
 			playing: !!p && call(p, 'getPlayerState') === 1,
-			captions: p ? captions() : '', qualities: manyQualities,
+			captions: p ? captions() : '', qualities: manyQualities, video: pictured(), at: SHARP ? startAt() : 0,
+			height: v ? v.videoHeight : 0,
 			signedIn: YT && (typeof known === 'boolean' ? known : /(^|; )(SAPISID|__Secure-3PAPISID)=/.test(document.cookie))
 		};
 		var text = JSON.stringify(state);

@@ -7,6 +7,8 @@ import WebKit
 /// what a driver changes on a video, and goes away by itself.
 final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private var webView: WKWebView!
+    /// The trial of a sharper picture, over the web view; nil while it is switched off.
+    private var picture: CarPicture?
     /// The web view's place on the screen; the web view itself can be laid out larger and scaled.
     private let webArea = UIView()
     private let bar = UIStackView()
@@ -43,7 +45,9 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
-        configuration.userContentController = makeUserContent()
+        let script = pageScript()
+        if CarPicture.isOn, let script = script { picture = CarPicture(script: script) }
+        configuration.userContentController = makeUserContent(script)
         webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -55,6 +59,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         webArea.clipsToBounds = true
         webArea.translatesAutoresizingMaskIntoConstraints = false
         webArea.addSubview(webView)
+        addPicture()
         view.addSubview(webArea)
 
         buildBar()
@@ -101,8 +106,8 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         let reload = addBarKey("Tải lại", "arrow.clockwise") { $0.reload() }
         browseKeys = [search, subsKey, youKey, reload]
 
-        let fit = addBarKey("Khung hình", "aspectratio") { $0.run("fit") }
-        captionsKey = addBarKey("Phụ đề", "captions.bubble") { $0.run("cc") }
+        let fit = addBarKey("Khung hình", "aspectratio") { $0.run("fit", in: $0.videoView) }
+        captionsKey = addBarKey("Phụ đề", "captions.bubble") { $0.run("cc", in: $0.videoView) }
         qualityKey = addBarKey("Chất lượng", "slider.horizontal.3") { $0.run("quality") }
         listKey = addBarKey("Tiếp theo", "text.badge.plus") { $0.run("list") }
         videoKeys = [fit, captionsKey, qualityKey, listKey]
@@ -195,17 +200,65 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
     // MARK: Page script (Web/car.js)
 
-    private func makeUserContent() -> WKUserContentController {
+    private func pageScript() -> String? {
+        guard let url = Bundle.main.url(forResource: "car", withExtension: "js"),
+            let source = try? String(contentsOf: url, encoding: .utf8)
+        else {
+            CarLog.add("Thiếu car.js trong app")
+            return nil
+        }
+        return source
+    }
+
+    private func makeUserContent(_ script: String?) -> WKUserContentController {
         let content = WKUserContentController()
         content.add(PageMessages(self), name: "tabno")
-        if let url = Bundle.main.url(forResource: "car", withExtension: "js"),
-            let source = try? String(contentsOf: url, encoding: .utf8) {
+        if let script = script {
+            let source = (picture == nil ? "" : "window.__tabnoSharp = true;\n") + script
             content.addUserScript(
                 WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        } else {
-            CarLog.add("Thiếu car.js trong app")
         }
         return content
+    }
+
+    // MARK: Sharper picture (trial, see CarPicture)
+
+    private var isPictured: Bool { picture?.video.isEmpty == false }
+
+    /// Where the video plays.
+    private var videoView: WKWebView {
+        if isPictured, let picture = picture { return picture.webView }
+        return webView
+    }
+
+    private func addPicture() {
+        guard let picture = picture else { return }
+        picture.onChange = { [weak self] in self?.pictureChanged() }
+        picture.onTouch = { [weak self] in self?.showBar() }
+        picture.onPage = { [weak self] function in self?.run(function) }
+        webArea.addSubview(picture.webView)
+        placePicture()
+    }
+
+    /// Transparent, not hidden or gone: under the list of what to play next the sound goes on.
+    private func placePicture() {
+        let isSeen = isPictured && mode == "video"
+        picture?.webView.alpha = isSeen ? 1 : 0
+        picture?.webView.isUserInteractionEnabled = isSeen
+    }
+
+    private func pictureChanged() {
+        placePicture()
+        guard isPictured, let picture = picture else { return }
+        showCaptions(picture.captions)
+        guard picture.isPlaying != isPlaying else { return }
+        isPlaying = picture.isPlaying
+        showBar()
+    }
+
+    private func showCaptions(_ captions: String) {
+        captionsKey.isSelected = captions == "on"
+        captionsKey.isDimmed = captions.isEmpty
     }
 
     fileprivate func received(_ body: [String: Any]) {
@@ -219,17 +272,20 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         case "state":
             let path = body["path"] as? String ?? ""
             let newMode = body["mode"] as? String ?? ""
-            let nowPlaying = body["playing"] as? Bool == true
+            if let picture = picture {
+                let video = body["video"] as? String ?? ""
+                if video.isEmpty { picture.stop() } else { picture.show(video, from: body["at"] as? Int ?? 0) }
+            }
+            let nowPlaying = isPictured ? picture?.isPlaying == true : body["playing"] as? Bool == true
             let barMatters = newMode != mode || nowPlaying != isPlaying
             if newMode != mode { CarLog.add("Trang: \(newMode.isEmpty ? "duyệt" : newMode)") }
             mode = newMode
             isPlaying = nowPlaying
             isSignedIn = body["signedIn"] as? Bool == true
             hasQualities = body["qualities"] as? Bool == true
-            let captions = body["captions"] as? String ?? ""
-            captionsKey.isSelected = captions == "on"
-            captionsKey.isDimmed = captions.isEmpty
+            showCaptions((isPictured ? picture?.captions : body["captions"] as? String) ?? "")
             listKey.isSelected = mode == "list"
+            placePicture()
             updateBar()
             if barMatters {
                 layoutWeb()
@@ -249,13 +305,13 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
     /// Not callAsyncJavaScript: its Swift version needs libswiftWebKit, which the iOS 18.5
     /// simulator lacks, and the app then does not start at all.
-    private func run(_ function: String, _ text: String? = nil) {
+    private func run(_ function: String, _ text: String? = nil, in target: WKWebView? = nil) {
         var argument = ""
         if let text = text {
             guard let json = try? JSONEncoder().encode(text) else { return }
             argument = String(decoding: json, as: UTF8.self)
         }
-        webView.evaluateJavaScript("void (window.__tabno && window.__tabno.\(function)(\(argument)))") {
+        (target ?? webView).evaluateJavaScript("void (window.__tabno && window.__tabno.\(function)(\(argument)))") {
             _, error in
             // Never the text: it can be a password.
             if let error = error { CarLog.add("JS \(function) lỗi: \(error.localizedDescription)") }
@@ -281,7 +337,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
             return stats;
             })()
             """
-        webView.evaluateJavaScript(script) { result, _ in done(result as? [String: Any]) }
+        videoView.evaluateJavaScript(script) { result, _ in done(result as? [String: Any]) }
     }
 
     /// For the buttons that work through YouTube's page. Elsewhere (Google sign-in, a page that
@@ -301,9 +357,12 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
         // fills only that share of the width.
         let scale = Self.pageScale(for: view.safeAreaLayoutGuide.layoutFrame.size)
         let area = webArea.bounds
-        webView.transform = CGAffineTransform(scaleX: scale, y: scale)
-        webView.bounds = CGRect(x: 0, y: 0, width: area.width / scale, height: area.height / scale)
-        webView.center = CGPoint(x: area.midX, y: area.midY)
+        let views: [WKWebView?] = [webView, picture?.webView]
+        for web in views.compactMap({ $0 }) {
+            web.transform = CGAffineTransform(scaleX: scale, y: scale)
+            web.bounds = CGRect(x: 0, y: 0, width: area.width / scale, height: area.height / scale)
+            web.center = CGPoint(x: area.midX, y: area.midY)
+        }
     }
 
     /// Smaller pages in low or narrow windows. YouTube wants 320 x 300 CSS px, and from 600 across
@@ -333,6 +392,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     }
 
     func reload() {
+        picture?.stop() // the page asks for it again
         if webView.url == nil, let url = loadedURL {
             webView.load(URLRequest(url: url))
         } else {
@@ -350,6 +410,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
     func stop() {
         webView.stopLoading()
+        picture?.stop()
     }
 
     // MARK: Web view events
@@ -361,6 +422,8 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
 
     /// The bar must not stay away over a page that no longer speaks to us.
     private func leaveVideo() {
+        picture?.stop()
+        placePicture()
         guard mode != "" else { return }
         mode = ""
         isPlaying = false

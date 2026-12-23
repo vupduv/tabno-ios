@@ -44,7 +44,18 @@ final class PhoneViewController: UIViewController, UITextFieldDelegate {
 
         let preview = makeButton("Xem thử các cỡ màn xe", #selector(previewTapped))
 
-        let stack = UIStackView(arrangedSubviews: [title, note, field, buttons, preview, logView])
+        let sharpLabel = UILabel()
+        sharpLabel.font = .preferredFont(forTextStyle: .footnote)
+        sharpLabel.numberOfLines = 0
+        sharpLabel.text = "Thử hình nét hơn 360p (có hiệu lực từ lần mở màn xe sau)"
+        let sharpSwitch = UISwitch()
+        sharpSwitch.isOn = CarPicture.isOn
+        sharpSwitch.addTarget(self, action: #selector(sharpChanged), for: .valueChanged)
+        let sharp = UIStackView(arrangedSubviews: [sharpLabel, sharpSwitch])
+        sharp.alignment = .center
+        sharp.spacing = 12
+
+        let stack = UIStackView(arrangedSubviews: [title, note, field, buttons, preview, sharp, logView])
         stack.axis = .vertical
         stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -100,6 +111,11 @@ final class PhoneViewController: UIViewController, UITextFieldDelegate {
         let preview = CarPreviewViewController()
         preview.modalPresentationStyle = .fullScreen
         present(preview, animated: true)
+    }
+
+    @objc private func sharpChanged(_ sender: UISwitch) {
+        UserDefaults.standard.set(sender.isOn, forKey: CarPicture.key)
+        CarLog.add("Thử hình nét: \(sender.isOn ? "bật" : "tắt")")
     }
 
     @objc private func reloadTapped() { CarHub.shared.reload() }
