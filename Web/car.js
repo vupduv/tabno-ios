@@ -669,7 +669,7 @@
 			'white-space:nowrap !important;text-overflow:ellipsis !important;font-size:14px !important;line-height:18px !important;' +
 			'font-weight:400 !important;color:#aaa !important;opacity:1 !important}' +
 			BYLINE + ' *{display:inline !important;margin:0 !important;padding:0 !important;white-space:nowrap !important;font-size:14px !important;line-height:18px !important;color:#aaa !important;opacity:1 !important}' +
-			IN + 'ytm-badge-and-byline-renderer~ytm-badge-and-byline-renderer{display:none !important}' +
+			WORDS + ' ytm-badge-and-byline-renderer~ytm-badge-and-byline-renderer{display:none !important}' +
 			BYLINE + ' :is(c3-icon,svg,.ytContentMetadataViewModelMetadataRowWrapBadges,.ytContentMetadataViewModelBadge){display:none !important}' +
 			BYLINE + ' :is(.ytmBadgeAndBylineRendererSeparator,.ytContentMetadataViewModelDelimiter){margin:0 4px !important}' +
 			IN + ':is(.YtmCompactMediaItemByline+.YtmCompactMediaItemByline,.YtmCompactMediaItemByline+.YtmCompactMediaItemStats,' +
