@@ -66,11 +66,12 @@
 
 	// The search box's x and the arrow that copies a suggestion into the box: typing goes on.
 	var KEEP = '.ytSearchboxComponentClearButton,.ytSuggestionComponentQueryBuilderButton';
-	var lastTouch = 0, choosing = false, focusedAtTouch = null, closing = 0;
+	var lastTouch = 0, choosing = false, onQuery = false, focusedAtTouch = null, closing = 0;
 	document.addEventListener('touchstart', function (ev) {
 		var t = ev.target;
 		lastTouch = Date.now();
 		choosing = !!t.closest && !!t.closest('.ytSuggestionComponentMweb') && !t.closest(KEEP);
+		onQuery = !!t.closest && !!t.closest('ytm-mobile-topbar-renderer .search-bar-text');
 		focusedAtTouch = document.activeElement;
 		clearTimeout(closing);
 	}, { capture: true, passive: true });
@@ -90,7 +91,13 @@
 	// also after one on a suggestion, on its way to the results: no keyboard for that.
 	document.addEventListener('focusin', function (ev) {
 		var e = ev.target;
-		if (Date.now() - lastTouch < AFTER_TOUCH && !choosing) open(e);
+		if (Date.now() - lastTouch >= AFTER_TOUCH || choosing) return;
+		// As with the app's button: typing starts a new search. YouTube fills its box in a moment.
+		if (onQuery && isSearch(e)) {
+			onQuery = false;
+			setTimeout(function () { if (target === e && e.value) e.select(); }, 150);
+		}
+		open(e);
 	}, true);
 	// A tap on an input that had the focus all along (keyboard put away before): no focusin.
 	document.addEventListener('click', function (ev) {
@@ -101,7 +108,12 @@
 	window.addEventListener('pagehide', close);
 	// The keyboard takes half of the page: keep a form's input in what is left.
 	window.addEventListener('resize', function () {
-		if (target && !isSearch(target) && visible(target)) target.scrollIntoView({ block: 'center' });
+		if (!target || isSearch(target) || !visible(target)) return;
+		// With the button that goes on, where both fit.
+		var next = [].filter.call(document.querySelectorAll('#identifierNext,#passwordNext,button[type=submit]'), visible)[0];
+		var top = target.getBoundingClientRect().top, end = next ? next.getBoundingClientRect().bottom : 0;
+		if (end > top && end - top <= innerHeight) scrollBy(0, (top + end - innerHeight) / 2);
+		else target.scrollIntoView({ block: 'center' });
 	});
 
 	// ---------------------------------------------------------------- keys
@@ -115,6 +127,8 @@
 		e.dispatchEvent(new InputEvent('input', {
 			bubbles: true, data: data || null, inputType: data === '' ? 'deleteContentBackward' : 'insertText'
 		}));
+		// A long text: what was typed last is what must be seen. Not every browser goes along with a caret set by script.
+		if (caret === text.length && e.tagName === 'INPUT') e.scrollLeft = e.scrollWidth;
 	}
 	// Replaces the selection by text; with nothing selected and no text, deletes the character before the caret.
 	function edit(text) {
@@ -318,6 +332,7 @@
 		var changed = root.classList.contains('tabno-video') !== (now === 'video');
 		root.classList.toggle('tabno-video', now === 'video');
 		root.classList.toggle('tabno-list', now === 'list');
+		root.classList.toggle('tabno-results', location.pathname === '/results');
 		var on = now === 'video' && fit !== 0 && fitSuits();
 		root.classList.toggle('tabno-cover', on && fit === 1);
 		root.classList.toggle('tabno-stretch', on && fit === 2);
@@ -543,10 +558,6 @@
 		// No speech recognition in a web view.
 		'ytm-mobile-topbar-renderer .ytSearchboxComponentVoiceSearchWrapper,' +
 		'ytm-mobile-topbar-renderer .mobile-topbar-header-voice-search-button{display:none !important}' +
-		// Suggestions: three rows above the keyboard, each a tap target over its whole width.
-		'.ytSuggestionComponentMweb{min-height:42px !important;display:flex !important;align-items:center !important}' +
-		'.ytSuggestionComponentMweb .ytSuggestionComponentText{flex:1 1 auto;min-width:0;min-height:42px;display:flex;align-items:center}' +
-		'.ytSuggestionComponentMweb .ytSuggestionComponentText *{font-size:17px !important;line-height:22px !important}' +
 		// The watch page (see mode). YouTube's menus stay usable over the picture.
 		'html.tabno-video,html.tabno-video body{overflow:hidden !important;background:#000 !important}' +
 		'html.tabno-video ytm-app{visibility:hidden !important}' +
@@ -602,7 +613,107 @@
 		'transition:opacity .2s;pointer-events:none;z-index:2147483647}' +
 		// The home page's filter chips, and the room they leave: not on a low screen (see lowScreen).
 		'html.tabno-low ytm-feed-filter-chip-bar-renderer{display:none !important}' +
-		'html.tabno-low .rich-grid-renderer-header{margin-bottom:0 !important}');
+		'html.tabno-low .rich-grid-renderer-header{margin-bottom:0 !important}') + (YT ? searchLooks() + dialogLooks() : signInLooks());
+
+	// Search mode: a page of its own over YouTube's, which YouTube only does by half. Its header slides away on a scrolled
+	// page (.out) and took the box along, so the inner part is pinned, not the header. The box, and rows under it.
+	function searchLooks() {
+		var MODE = '#header-bar .mobile-topbar-header[data-mode="searching"]', ROW = MODE + ' .ytSuggestionComponentMweb';
+		var RESULTS = '#header-bar .mobile-topbar-header[data-mode="search"]';
+		return MODE + '{position:fixed !important;top:0 !important;right:0 !important;bottom:0 !important;left:0 !important;display:block !important;' +
+			'visibility:visible !important;height:auto !important;padding:0 !important;background:#0f0f0f !important;pointer-events:auto !important}' +
+			MODE + ' .mobile-topbar-back-arrow{position:absolute !important;top:4px !important;left:0 !important;width:52px !important;height:44px !important;' +
+			'display:flex !important;align-items:center !important;justify-content:center !important;padding:0 !important;color:#fff !important}' +
+			MODE + ' yt-searchbox{position:absolute !important;top:4px !important;left:52px !important;right:12px !important;width:auto !important;' +
+			'height:44px !important;margin:0 !important;padding:0 !important}' +
+			MODE + ' .ytSearchboxComponentInputWrapper{width:100% !important;height:44px !important}' +
+			MODE + ' .ytSearchboxComponentInputBox{flex:1 1 auto !important;min-width:0 !important;height:44px !important;box-sizing:border-box !important;' +
+			'padding:0 0 0 12px !important;border:0 !important;border-radius:10px !important;background:#272727 !important}' +
+			MODE + ' .ytSearchboxComponentSearchForm{flex:1 1 auto !important;min-width:0 !important}' +
+			MODE + ' .ytSearchboxComponentInput{height:44px !important;font-size:17px !important;line-height:22px !important;color:#fff !important;' +
+			'caret-color:#ff453a;text-overflow:clip !important}' +
+			MODE + ' .ytSearchboxComponentInput::placeholder{color:#aaa !important}' +
+			MODE + ' .ytSearchboxComponentInput::selection{background:#ff453a !important;color:#fff !important}' +
+			// The keyboard has that key.
+			MODE + ' .ytSearchboxComponentSearchButton{display:none !important}' +
+			MODE + ' .ytSearchboxComponentClearButton{width:44px !important;height:44px !important;padding:0 !important;color:#aaa !important}' +
+			MODE + ' .ytSearchboxComponentClearButtonIcon{width:20px !important;height:20px !important;color:#aaa !important}' +
+			MODE + ' .ytSearchboxComponentSuggestionsContainer{position:fixed !important;top:52px !important;right:0 !important;bottom:0 !important;' +
+			'left:0 !important;width:auto !important;max-height:none !important;margin:0 !important;padding:0 !important;overflow-x:hidden !important;' +
+			'overflow-y:auto !important;background:#0f0f0f !important}' +
+			// The text in line with what is typed above it.
+			ROW + '{display:flex !important;align-items:center !important;height:44px !important;min-height:44px !important;box-sizing:border-box !important;' +
+			'padding:0 12px 0 52px !important;border:0 !important;background:none !important;color:#fff !important}' +
+			ROW + ':active{background:#3f3f3f !important}' +
+			ROW + ' .ytSuggestionComponentText{flex:1 1 auto !important;min-width:0 !important;height:44px !important;padding:0 0 0 12px !important;' +
+			'display:flex !important;align-items:center !important}' +
+			ROW + ' .ytSuggestionComponentLeftContainer{flex:1 1 auto !important;min-width:0 !important;overflow:hidden !important}' +
+			ROW + ' .ytSuggestionComponentLeftContainer>span{display:block !important;overflow:hidden !important;white-space:nowrap !important;' +
+			'text-overflow:ellipsis !important}' +
+			ROW + ' .ytSuggestionComponentText *{font-size:17px !important;line-height:22px !important;color:#fff !important}' +
+			ROW + ' .ytSuggestionComponentBold{font-weight:600 !important}' +
+			ROW + ' .ytSuggestionComponentQueryBuilderButton{width:44px !important;height:44px !important;padding:0 !important;justify-content:center !important;' +
+			'background:none !important;color:#aaa !important}' +
+			ROW + ' .ytSuggestionComponentQueryBuilderButtonIcon{padding:0 !important;color:#aaa !important}' +
+			// Removing an old search, pictures: nothing for the road.
+			ROW + ' .ytSuggestionComponentRemoveLink,' + ROW + ' .ytSuggestionComponentThumbnailContainer{display:none !important}' +
+			// The results page: only what was searched for (after a voice search: what was understood), at the top of the page
+			// and gone with it. A tap searches anew.
+			'html.tabno-results #header-bar{position:absolute !important;top:0 !important;height:56px !important;background:#0f0f0f !important}' +
+			'html.tabno-results ytm-app{padding-top:56px !important}' +
+			RESULTS + '{display:block !important;height:56px !important;padding:6px 12px !important;box-sizing:border-box !important;background:#0f0f0f !important}' +
+			RESULTS + ' ytm-home-logo,' + RESULTS + ' .mobile-topbar-header-content>:not(.search-bar),' +
+			RESULTS + ' .search-filter-icon{display:none !important}' +
+			RESULTS + ' .mobile-topbar-header-content{display:block !important;width:auto !important;height:44px !important;margin:0 !important;padding:0 !important}' +
+			RESULTS + ' .search-bar{display:block !important;width:auto !important;height:44px !important;margin:0 !important;padding:0 !important;' +
+			'border-radius:10px !important;background:#272727 !important}' +
+			RESULTS + ' .search-bar-text{display:flex !important;align-items:center !important;width:100% !important;height:44px !important;margin:0 !important;padding:0 12px !important;' +
+			'transform:none !important;font-size:17px !important;line-height:22px !important;color:#fff !important;text-align:left !important;white-space:nowrap !important;' +
+			'overflow:hidden !important;text-overflow:ellipsis !important}' +
+			RESULTS + ' .search-bar:active{background:#3f3f3f !important}' +
+			// "Did you mean": a row for a finger.
+			'.YtmSearchQueryCorrectionHost,.YtmSearchQueryCorrectionHost *{font-size:17px !important;line-height:22px !important;color:#aaa !important}' +
+			'.YtmSearchQueryCorrectionHost a,.YtmSearchQueryCorrectionHost a *{color:#fff !important;font-style:normal !important;font-weight:600 !important}' +
+			'.YtmSearchQueryCorrectionHost a{display:inline-block !important;padding:11px 0 !important}';
+	}
+
+	// YouTube's menus, dialogs and messages. All fit a low window, scroll inside, and leave some of the page free: a
+	// touch there closes them.
+	function dialogLooks() {
+		var SHEET = '.ytSpecBottomSheetLayoutContainer';
+		return SHEET + '{display:flex !important;flex-direction:column !important;max-height:calc(100vh - 56px) !important;margin-bottom:8px !important;' +
+			'border-radius:10px !important;background:#272727 !important;box-shadow:none !important}' +
+			SHEET + ' .ytSpecBottomSheetLayoutHeaderWrapper{border:0 !important}' +
+			SHEET + ' .ytSpecBottomSheetLayoutContentWrapper{flex:0 1 auto !important;min-height:0 !important;overflow-y:auto !important}' +
+			SHEET + ' .ytSpecBottomSheetLayoutSubtitle{font-size:14px !important;line-height:18px !important;color:#aaa !important}' +
+			'ytm-menu-item .menu-item-button{min-height:44px !important;font-size:17px !important;line-height:22px !important;color:#fff !important}' +
+			'ytm-menu-item .menu-item-button:hover{background:none !important}' +
+			'ytm-menu-item .menu-item-button:active{background:#3f3f3f !important}' +
+			'.dialog-container .dialog,.eom-dialog-container .dialog{max-height:calc(100vh - 16px) !important;max-width:calc(100vw - 24px) !important;overflow-y:auto !important;' +
+			'box-sizing:border-box !important;border-radius:10px !important;box-shadow:none !important}' +
+			'.ytSpecDialogLayoutHost{max-width:calc(100vw - 24px) !important;max-height:calc(100vh - 16px) !important;background:#272727 !important}' +
+			'.ytSpecDialogLayoutContainer{padding-bottom:12px !important}' +
+			'.ytSpecDialogLayoutDialogHeaderContainer{padding:12px 16px 8px !important}' +
+			'.ytSpecDialogLayoutContentInner{padding:0 16px !important}' +
+			'.ytSpecDialogLayoutFooterContainer{padding:12px 16px 0 !important}' +
+			'.dialog-buttons button,.ytSpecDialogLayoutButton button{min-height:44px !important;font-size:17px !important}' +
+			// Above the header; over the picture: above it, and above the app's bar.
+			'.dialog-container,.eom-dialog-container,html.tabno-video bottom-sheet-container{z-index:20 !important}' +
+			'html.tabno-video .dialog-container,html.tabno-video .eom-dialog-container{visibility:visible !important}' +
+			'html.tabno-video ' + SHEET + '{margin-bottom:' + (BAR + 8) + 'px !important;max-height:calc(100vh - ' + (BAR + 56) + 'px) !important}' +
+			// Messages: at the page's lower edge, where YouTube's hidden tab bar was.
+			'.ytSnackbarContainerSnackbarContainer{bottom:8px !important}' +
+			// "Better in the app", Premium.
+			'ytm-mealbar-promo-renderer,ytm-app-promo-renderer{display:none !important}';
+	}
+
+	// Google's sign-in: the input and its button in one look, also above the keyboard. By ids; the classes are Google's
+	// of the day (logo, a "scroll down" button over the form, "forgot your email?") and only cost some room when they change.
+	function signInLooks() {
+		return '@media (max-height:420px){#headingText{font-size:22px !important;line-height:28px !important;margin-top:0 !important}' +
+			'#headingSubtext,.Wf6lSd,.r7fnGb{display:none !important}}' +
+			'@media (max-height:240px){#identifierNext,#passwordNext{margin-bottom:0 !important}.dMNVAe{display:none !important}}';
+	}
 
 	// ---------------------------------------------------------------- what no event tells
 
