@@ -187,6 +187,7 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
     /// left out where WebKit has none.
     func videoStats(_ done: @escaping ([String: Any]?) -> Void) {
         let script = """
+            (function () {
             var v = document.querySelector('#movie_player video') || document.querySelector('video');
             if (!v) return null;
             var q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
@@ -199,10 +200,9 @@ final class CarScreenViewController: UIViewController, WKNavigationDelegate, WKU
             if (typeof frames === 'number') stats.frames = frames;
             if (typeof dropped === 'number') stats.dropped = dropped;
             return stats;
+            })()
             """
-        webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
-            done((try? result.get()) as? [String: Any])
-        }
+        webView.evaluateJavaScript(script) { result, _ in done(result as? [String: Any]) }
     }
 
     /// For the buttons that work through YouTube's page. Elsewhere (Google sign-in, a page that

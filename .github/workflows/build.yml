@@ -22,6 +22,8 @@ jobs:
         run: |
           APP=Tabno
           mkdir -p out/Payload
+          # Not on every iOS, and without it the app does not start.
+          if otool -L "build/Build/Products/Release-iphoneos/$APP.app/$APP" | grep libswiftWebKit; then exit 1; fi
           cp -R "build/Build/Products/Release-iphoneos/$APP.app" out/Payload/
           ldid -SConfig/Tabno.entitlements "out/Payload/$APP.app/$APP"
           ldid -e "out/Payload/$APP.app/$APP"
