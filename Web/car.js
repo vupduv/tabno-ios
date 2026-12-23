@@ -641,7 +641,7 @@
 		'font:600 17px/24px -apple-system,sans-serif;z-index:20;pointer-events:none}' +
 		// Not display:none: see failed().
 		'html.tabno-video #movie_player .ytp-error{opacity:0 !important}' +
-		'html.tabno-video :is(.ytBigboardStoryboardHost,.ytp-unmute,.ytp-spinner,.player-controls-spinner,yt-player-storyboard,' +
+		'html.tabno-video :is(.ytBigboardStoryboardHost,.ytp-unmute,.ytp-spinner,.player-controls-spinner,' +
 		'player-user-edu-tooltip,ytw-player-seek-overlay,.ytPlayerProgressBarHeatseekerContainer,.ytp-paid-content-overlay,.ytp-ce-element,' +
 		'.iv-branding,.annotation,.ytp-cards-teaser,.ytp-suggested-action){display:none !important}' +
 		// An ad: its skip button above the bar and high enough for a finger, that it is one at the left, nothing else.
@@ -690,6 +690,12 @@
 		// The time that passed, the line, how long it is. The line takes touches 22 px up and down.
 		'html.tabno-video .watch-page-progress-bar{left:72px !important;right:72px !important;bottom:44px !important;height:44px !important}' +
 		'html.tabno-live .watch-page-progress-bar.watch-page-progress-bar{left:124px !important;right:16px !important}' +
+		// While a finger is on the line: only the time it would go to, large.
+		'html.tabno-video :is(yt-player-storyboard,.ytPlayerStoryboardHost,.ytPlayerStoryboardMetadata){position:static !important;transform:none !important;background:none !important}' +
+		'html.tabno-video .ytPlayerStoryboardHost>:not(.ytPlayerStoryboardMetadata),html.tabno-video .ytPlayerStoryboardMetadata>:not(.ytPlayerStoryboardTimestamp){display:none !important}' +
+		'html.tabno-video .ytPlayerStoryboardTimestamp{position:fixed !important;left:0 !important;right:0 !important;top:calc(50vh - 24px) !important;margin:0 auto !important;' +
+		'width:120px !important;padding:0 !important;border-radius:10px;background:#272727 !important;color:#fff !important;text-align:center !important;' +
+		'font:600 24px/48px -apple-system,sans-serif !important}' +
 		'html.tabno-video .ytProgressBarLineProgressBarLine{height:4px !important;border-radius:2px;overflow:hidden}' +
 		'html.tabno-video :is(.ytProgressBarLineProgressBarPlayed,.ytProgressBarPlayheadProgressBarPlayheadDot){background:#ff453a !important}' +
 		'html.tabno-video .ytProgressBarPlayheadProgressBarPlayheadDot{width:16px !important;height:16px !important}' +
