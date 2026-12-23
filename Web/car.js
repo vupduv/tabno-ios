@@ -574,6 +574,8 @@
 		'html.tabno-video #player-thumbnail-overlay{display:none !important}' +
 		// What to play next: only that, from edge to edge.
 		'html.tabno-list #player-container-id{position:fixed !important;top:0 !important;opacity:0 !important;pointer-events:none !important}' +
+		// Its buttons turn touches on for themselves while they show: they would lie, unseen, over the first video.
+		'html.tabno-list #player-container-id *{pointer-events:none !important}' +
 		'html.tabno-list #header-bar,html.tabno-list .mobile-topbar-header-background,html.tabno-list .player-placeholder,' +
 		'html.tabno-list ytm-single-column-watch-next-results-renderer>:not(.related-items-container),' +
 		'html.tabno-list ytm-playlist-panel-entry-point,html.tabno-list .engagement-panel-playlist .engagement-panel-section-list-header-wrapper,' +
